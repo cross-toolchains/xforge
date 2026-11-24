@@ -7,7 +7,9 @@
 //! - **Build orchestrator mode**: parses CLI flags and dispatches to either a project's
 //!   two-phase `forge.rs` build runner or directly to `CargoStep`.
 
+mod cas;
 mod dag;
+mod depfile;
 mod proxy;
 mod runner;
 mod target;

@@ -20,7 +20,7 @@ use crate::proxy::{
     ENV_PROXY_CLANG, ENV_PROXY_CLANGXX, ENV_PROXY_SYSROOT, ENV_PROXY_TARGET,
     ensure_llvm_proxy_links, ensure_msvc_proxy_links,
 };
-use crate::target::{TargetOs, TargetSpec};
+use crate::target::{TargetEnv, TargetOs, TargetSpec};
 
 const LLVM_MINGW_TAG: &str = "20261117";
 const LINUX_CROSS_TAG: &str = "v15.2.0";
@@ -52,14 +52,14 @@ pub fn cache_root() -> PathBuf {
 }
 
 pub fn prepare_toolchain(target: &TargetSpec, opts: &ToolchainOptions) -> Result<ToolchainEnv, String> {
-    match target.os {
-        TargetOs::MacOs => prepare_macos(target, opts),
-        TargetOs::Ios => prepare_ios(target, opts),
-        TargetOs::Android => prepare_android(target, opts),
-        TargetOs::WindowsMsvc => prepare_windows_msvc(target, opts),
-        TargetOs::WindowsGnu => prepare_windows_gnu(target),
-        TargetOs::Linux => prepare_linux(target, opts),
-        TargetOs::Other => Ok(ToolchainEnv {
+    match (target.os, target.env) {
+        (TargetOs::MacOs, _) => prepare_macos(target, opts),
+        (TargetOs::Ios, _) => prepare_ios(target, opts),
+        (TargetOs::Android, _) => prepare_android(target, opts),
+        (TargetOs::Windows, TargetEnv::Msvc) => prepare_windows_msvc(target, opts),
+        (TargetOs::Windows, _) => prepare_windows_gnu(target),
+        (TargetOs::Linux, _) => prepare_linux(target, opts),
+        (TargetOs::Other, _) => Ok(ToolchainEnv {
             vars: BTreeMap::new(),
             summary: format!("host default toolchain for {target}"),
         }),
@@ -549,10 +549,10 @@ fn find_llvm_tool(name: &str, opts: &ToolchainOptions) -> Result<PathBuf, String
         PathBuf::from("/opt/homebrew/opt/llvm/bin"),
         PathBuf::from("/usr/local/opt/llvm/bin"),
     ];
-    if let Ok(ndk) = find_android_ndk(opts) {
-        if let Ok(ndk_bin) = find_ndk_prebuilt_bin(&ndk) {
-            search_dirs.push(ndk_bin);
-        }
+    if let Ok(ndk) = find_android_ndk(opts)
+        && let Ok(ndk_bin) = find_ndk_prebuilt_bin(&ndk)
+    {
+        search_dirs.push(ndk_bin);
     }
     if let Some(path_var) = env::var_os("PATH") {
         search_dirs.extend(env::split_paths(&path_var));

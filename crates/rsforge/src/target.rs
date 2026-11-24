@@ -11,9 +11,16 @@ pub enum TargetOs {
     Ios,
     Android,
     Linux,
-    WindowsGnu,
-    WindowsMsvc,
+    Windows,
     Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetEnv {
+    Gnu,
+    Msvc,
+    Musl,
+    None,
 }
 
 #[derive(Debug, Clone)]
@@ -23,6 +30,7 @@ pub struct TargetSpec {
     /// Optional glibc version suffix (e.g. `2.17` from `x86_64-unknown-linux-gnu.2.17`).
     pub glibc_version: Option<String>,
     pub os: TargetOs,
+    pub env: TargetEnv,
 }
 
 impl TargetSpec {
@@ -45,18 +53,27 @@ impl TargetSpec {
             TargetOs::Android
         } else if cargo_triple.contains("linux") {
             TargetOs::Linux
-        } else if cargo_triple.contains("windows-msvc") {
-            TargetOs::WindowsMsvc
         } else if cargo_triple.contains("windows") {
-            TargetOs::WindowsGnu
+            TargetOs::Windows
         } else {
             TargetOs::Other
+        };
+
+        let env = if cargo_triple.ends_with("-msvc") {
+            TargetEnv::Msvc
+        } else if cargo_triple.ends_with("-musl") {
+            TargetEnv::Musl
+        } else if cargo_triple.ends_with("-gnu") || cargo_triple.ends_with("-gnullvm") {
+            TargetEnv::Gnu
+        } else {
+            TargetEnv::None
         };
 
         Self {
             cargo_triple,
             glibc_version,
             os,
+            env,
         }
     }
 
@@ -125,16 +142,23 @@ mod tests {
         assert_eq!(spec.cargo_triple, "x86_64-unknown-linux-gnu");
         assert_eq!(spec.glibc_version.as_deref(), Some("2.17"));
         assert_eq!(spec.os, TargetOs::Linux);
+        assert_eq!(spec.env, TargetEnv::Gnu);
+
+        let musl = TargetSpec::parse("x86_64-unknown-linux-musl");
+        assert_eq!(musl.os, TargetOs::Linux);
+        assert_eq!(musl.env, TargetEnv::Musl);
     }
 
     #[test]
     fn parses_windows_gnu_and_msvc_targets() {
         let gnu = TargetSpec::parse("x86_64-pc-windows-gnu");
-        assert_eq!(gnu.os, TargetOs::WindowsGnu);
+        assert_eq!(gnu.os, TargetOs::Windows);
+        assert_eq!(gnu.env, TargetEnv::Gnu);
         assert_eq!(gnu.mingw_prefix().unwrap(), "x86_64-w64-mingw32");
 
         let msvc = TargetSpec::parse("aarch64-pc-windows-msvc");
-        assert_eq!(msvc.os, TargetOs::WindowsMsvc);
+        assert_eq!(msvc.os, TargetOs::Windows);
+        assert_eq!(msvc.env, TargetEnv::Msvc);
         assert_eq!(msvc.msvc_arch_dir().unwrap(), "aarch64");
     }
 

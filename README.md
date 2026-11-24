@@ -2,7 +2,7 @@
 
 A programmable build system and cross-compilation toolchain orchestrator for Rust, inspired by `zig build`.
 
-`rsforge` has zero external Rust crate dependencies (`std`-only) and manages target toolchains without relying on Zig or Docker.
+`rsforge` has zero external Rust crate dependencies (`std`-only) and eliminates manual setup of C/C++ cross-compilers, platform sysroots, and Docker containers.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/architecture-dark.svg">
@@ -55,7 +55,7 @@ Toolchains and SDKs are lazily cached under `~/.cache/rsforge` (override via `RS
 
 ## Status
 
-Early MVP. Currently orchestrates `forge.rs` DAG steps, cross-host multicall toolchain proxies, and multi-target Cargo builds. Fine-grained content-addressed step caching, parallel DAG scheduling, and `--watch` incremental rebuilds are planned.
+Early MVP. Currently implements `forge.rs` two-phase DAG orchestration, a pure-`std` SHA-256 content-addressed cache (CAS) with `.d` depfile tracking, cross-host multicall toolchain proxies, and multi-target Cargo builds. Parallel DAG scheduling, `--watch` incremental rebuilds, and first-class `CCompileStep` are next.
 
 ## License
 

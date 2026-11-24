@@ -6,11 +6,11 @@
 //! 2. Runs `build(&mut Build)` to construct an explicit `Step` DAG with `LazyPath` edges.
 //! 3. Topologically sorts and executes the DAG (detecting cycles before running steps).
 
-use std::collections::hash_map::DefaultHasher;
 use std::fs;
-use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::process::Command;
+
+use crate::cas::sha256_bytes;
 
 /// Minimal embedded build API prelude injected when compiling a project's `forge.rs`.
 /// Keeps `forge.rs` zero-dependency and fast to compile while providing Configure -> Make DAG semantics.
@@ -143,6 +143,12 @@ pub mod rsforge_api {
                 eprintln!("[rsforge:make] step `{}`", step.name);
                 match &step.kind {
                     StepKind::WriteFile { path, contents } => {
+                        if let Ok(existing) = fs::read_to_string(path) {
+                            if existing == *contents {
+                                eprintln!("[rsforge:make] step `{}` (cached)", step.name);
+                                continue;
+                            }
+                        }
                         if let Some(parent) = path.parent() {
                             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                         }
@@ -258,10 +264,8 @@ pub fn run_forge_script(
     fs::create_dir_all(&runner_dir)
         .map_err(|e| format!("failed to create {}: {e}", runner_dir.display()))?;
 
-    let mut hasher = DefaultHasher::new();
-    user_src.hash(&mut hasher);
-    BUILD_API_PRELUDE.hash(&mut hasher);
-    let key = format!("{:016x}", hasher.finish());
+    let digest = sha256_bytes(format!("{BUILD_API_PRELUDE}\n{user_src}").as_bytes());
+    let key = &digest[..16];
 
     let bin_name = if cfg!(windows) {
         format!("runner-{key}.exe")
