@@ -1,0 +1,13 @@
+[package]
+name = "rsforge-cc"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "Cross-platform toolchain discovery, compiler detection, and CAS-cached C/C++ builder for rsforge."
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+rsforge-cache.workspace = true

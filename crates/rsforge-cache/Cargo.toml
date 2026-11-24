@@ -1,0 +1,12 @@
+[package]
+name = "rsforge-cache"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "Pure-std SHA-256 content-addressed store (CAS) and Makefile depfile parser for rsforge."
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]

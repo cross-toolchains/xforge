@@ -2,7 +2,7 @@
 //!
 //! Mirrors `zig build`'s Configure -> Make split:
 //! 1. Compiles `<project>/forge.rs` together with the zero-dependency build API prelude
-//!    into a content-hashed runner binary cached under `.rsforge-cache/runner/`.
+//!    into a content-hashed runner binary cached under `target/rsforge-cache/runner/`.
 //! 2. Runs `build(&mut Build)` to construct an explicit `Step` DAG with `LazyPath` edges.
 //! 3. Topologically sorts and executes the DAG (detecting cycles before running steps).
 
@@ -10,7 +10,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use crate::cas::sha256_bytes;
+use rsforge_cache::sha256_bytes;
 
 /// Minimal embedded build API prelude injected when compiling a project's `forge.rs`.
 /// Keeps `forge.rs` zero-dependency and fast to compile while providing Configure -> Make DAG semantics.
@@ -400,7 +400,7 @@ pub fn run_forge_script(
     let user_src = fs::read_to_string(&script_path)
         .map_err(|e| format!("failed to read {}: {e}", script_path.display()))?;
 
-    let cache_dir = project_dir.join(".rsforge-cache");
+    let cache_dir = project_dir.join("target").join("rsforge-cache");
     let runner_dir = cache_dir.join("runner");
     fs::create_dir_all(&runner_dir)
         .map_err(|e| format!("failed to create {}: {e}", runner_dir.display()))?;

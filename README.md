@@ -29,7 +29,7 @@ rsforge build -C /path/to/project -t x86_64-unknown-linux-gnu -- --all-features
 
 ## Programmable Builds (`forge.rs`)
 
-If a project contains a `forge.rs` file at its root, `rsforge` compiles and caches it as a two-phase (`Configure` -> `Make`) build runner under `.rsforge-cache/runner/`:
+If a project contains a `forge.rs` file at its root, `rsforge` compiles and caches it as a two-phase (`Configure` -> `Make`) build runner under `target/rsforge-cache/runner/`:
 
 ```rust
 pub fn build(b: &mut Build) {

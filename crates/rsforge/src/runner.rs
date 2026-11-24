@@ -7,9 +7,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use rsforge_cc::{TargetSpec, ToolchainOptions, prepare_toolchain};
 use crate::dag::run_forge_script;
-use crate::target::TargetSpec;
-use crate::toolchain::{ToolchainOptions, prepare_toolchain};
 
 pub struct BuildRequest {
     pub project_dir: PathBuf,

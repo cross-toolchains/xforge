@@ -137,6 +137,12 @@ impl Sha256 {
     }
 }
 
+impl Default for Sha256 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub fn sha256_bytes(data: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(data);
@@ -161,12 +167,10 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
 }
 
 /// Local Content-Addressed Store managing step manifests and cached output blobs.
-#[allow(dead_code)]
 pub struct CasStore {
     root: PathBuf,
 }
 
-#[allow(dead_code)]
 impl CasStore {
     pub fn new(root: PathBuf) -> Self {
         Self { root }

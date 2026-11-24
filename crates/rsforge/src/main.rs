@@ -7,23 +7,16 @@
 //! - **Build orchestrator mode**: parses CLI flags and dispatches to either a project's
 //!   two-phase `forge.rs` build runner or directly to `CargoStep`.
 
-mod c_compile;
-mod cas;
 mod dag;
-mod depfile;
-mod proxy;
 mod runner;
-mod target;
-mod toolchain;
 mod watch;
 
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use rsforge_cc::{CLibRequest, TargetSpec, ToolchainOptions, build_c_library, proxy};
 use runner::{BuildRequest, run_build};
-use target::TargetSpec;
-use toolchain::ToolchainOptions;
 
 fn print_usage() {
     eprintln!(
@@ -34,6 +27,7 @@ fn print_usage() {
            -t, --target <TRIPLE>     Target triple (repeatable; supports glibc suffix e.g. x86_64-unknown-linux-gnu.2.17)\n  \
            -C, --dir <PATH>          Project directory (default: current directory)\n  \
            --apple-sdk <PATH>        Custom macOS/iOS SDK path (or RSFORGE_APPLE_SDK)\n  \
+           --accept-apple-license    Accept Apple license to auto-fetch macOS SDK via xmac\n  \
            --msvc-sdk <PATH>         xwin-style MSVC CRT + Windows SDK path (or RSFORGE_MSVC_SDK)\n  \
            --accept-ms-license       Accept Microsoft license to auto-fetch MSVC SDK via xwin\n  \
            --android-ndk <PATH>      Android NDK root path (or ANDROID_NDK_HOME)\n  \
@@ -83,6 +77,7 @@ fn main() -> ExitCode {
     let mut no_script = false;
     let mut watch_mode = false;
     let mut apple_sdk = None;
+    let mut accept_apple_license = false;
     let mut msvc_sdk = None;
     let mut accept_ms_license = false;
     let mut android_ndk = None;
@@ -98,6 +93,7 @@ fn main() -> ExitCode {
             "--release" => release = true,
             "--no-script" => no_script = true,
             "-w" | "--watch" => watch_mode = true,
+            "--accept-apple-license" => accept_apple_license = true,
             "--accept-ms-license" => accept_ms_license = true,
             "-t" | "--target" => {
                 let Some(val) = args.next() else {
@@ -162,6 +158,7 @@ fn main() -> ExitCode {
             android_ndk,
             sysroot,
             accept_ms_license,
+            accept_apple_license,
         },
         extra_cargo_args,
     };
@@ -185,7 +182,7 @@ fn main() -> ExitCode {
 fn run_c_lib_subcmd(mut args: impl Iterator<Item = String>) -> ExitCode {
     let mut name = String::new();
     let mut project_dir = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let mut out_dir = PathBuf::from(".rsforge-cache/gen/clib");
+    let mut out_dir = PathBuf::from("target/rsforge-cache/gen/clib");
     let mut target_raw: Option<String> = None;
     let mut cpp = false;
     let mut sources = Vec::new();
@@ -248,7 +245,7 @@ fn run_c_lib_subcmd(mut args: impl Iterator<Item = String>) -> ExitCode {
         }
     });
 
-    let req = c_compile::CLibRequest {
+    let req = CLibRequest {
         name,
         project_dir,
         out_dir,
@@ -262,7 +259,7 @@ fn run_c_lib_subcmd(mut args: impl Iterator<Item = String>) -> ExitCode {
         emit_compile_commands: true,
     };
 
-    match c_compile::build_c_library(&req) {
+    match build_c_library(&req) {
         Ok(out) => {
             eprintln!(
                 "[rsforge:c-lib] archive: {} ({} compiled, {} cached)",
