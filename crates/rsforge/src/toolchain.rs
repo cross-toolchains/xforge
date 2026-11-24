@@ -159,6 +159,19 @@ fn prepare_windows_msvc(
     target: &TargetSpec,
     opts: &ToolchainOptions,
 ) -> Result<ToolchainEnv, String> {
+    // On Windows hosts, reuse an existing Visual Studio / MSVC installation unless
+    // the user explicitly pinned `--msvc-sdk`.
+    if cfg!(target_os = "windows")
+        && opts.msvc_sdk.is_none()
+        && env::var_os("RSFORGE_MSVC_SDK").is_none()
+        && has_host_visual_studio()
+    {
+        return Ok(ToolchainEnv {
+            vars: BTreeMap::new(),
+            summary: format!("host Visual Studio MSVC toolchain for {target}"),
+        });
+    }
+
     let sdk = resolve_msvc_sdk(opts)?;
     let arch = target.msvc_arch_dir()?;
     let clang_cl = find_llvm_tool("clang-cl", opts)?;
@@ -430,6 +443,21 @@ fn download_and_extract(
         return Err(format!("failed to extract {}", archive_path.display()));
     }
     Ok(())
+}
+
+fn has_host_visual_studio() -> bool {
+    if env::var_os("VCToolsInstallDir").is_some() || env::var_os("VCINSTALLDIR").is_some() {
+        return true;
+    }
+    let vswhere = PathBuf::from(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe");
+    if vswhere.is_file()
+        && let Ok(out) = Command::new(vswhere)
+            .args(["-latest", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"])
+            .output()
+    {
+        return out.status.success() && !String::from_utf8_lossy(&out.stdout).trim().is_empty();
+    }
+    false
 }
 
 fn resolve_msvc_sdk(opts: &ToolchainOptions) -> Result<PathBuf, String> {

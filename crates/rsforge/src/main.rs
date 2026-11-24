@@ -7,6 +7,7 @@
 //! - **Build orchestrator mode**: parses CLI flags and dispatches to either a project's
 //!   two-phase `forge.rs` build runner or directly to `CargoStep`.
 
+mod c_compile;
 mod cas;
 mod dag;
 mod depfile;
@@ -64,6 +65,10 @@ fn main() -> ExitCode {
     if subcmd == "-V" || subcmd == "--version" {
         println!("rsforge {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
+    }
+
+    if subcmd == "c-lib" {
+        return run_c_lib_subcmd(args);
     }
 
     if subcmd != "build" {
@@ -172,6 +177,106 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("[rsforge] error: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_c_lib_subcmd(mut args: impl Iterator<Item = String>) -> ExitCode {
+    let mut name = String::new();
+    let mut project_dir = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut out_dir = PathBuf::from(".rsforge-cache/gen/clib");
+    let mut target_raw: Option<String> = None;
+    let mut cpp = false;
+    let mut sources = Vec::new();
+    let mut include_dirs = Vec::new();
+    let mut defines = Vec::new();
+    let mut flags = Vec::new();
+
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--name" => name = args.next().unwrap_or_default(),
+            "-C" | "--dir" => {
+                if let Some(v) = args.next() {
+                    project_dir = PathBuf::from(v);
+                }
+            }
+            "--out-dir" => {
+                if let Some(v) = args.next() {
+                    out_dir = PathBuf::from(v);
+                }
+            }
+            "-t" | "--target" => target_raw = args.next(),
+            "--cpp" => cpp = true,
+            "--src" => {
+                if let Some(v) = args.next() {
+                    sources.push(PathBuf::from(v));
+                }
+            }
+            "-I" => {
+                if let Some(v) = args.next() {
+                    include_dirs.push(PathBuf::from(v));
+                }
+            }
+            "-D" => {
+                if let Some(v) = args.next() {
+                    defines.push(v);
+                }
+            }
+            "--flag" => {
+                if let Some(v) = args.next() {
+                    flags.push(v);
+                }
+            }
+            other => {
+                eprintln!("[rsforge:c-lib] unknown arg: `{other}`");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
+    if name.is_empty() {
+        eprintln!("[rsforge:c-lib] missing --name");
+        return ExitCode::FAILURE;
+    }
+
+    let target_str = target_raw.unwrap_or_else(|| {
+        if cfg!(target_os = "macos") {
+            "aarch64-apple-darwin".to_string()
+        } else {
+            "x86_64-unknown-linux-gnu".to_string()
+        }
+    });
+
+    let req = c_compile::CLibRequest {
+        name,
+        project_dir,
+        out_dir,
+        target: TargetSpec::parse(&target_str),
+        cpp,
+        sources,
+        include_dirs,
+        defines,
+        flags,
+        toolchain_opts: ToolchainOptions::default(),
+        emit_compile_commands: true,
+    };
+
+    match c_compile::build_c_library(&req) {
+        Ok(out) => {
+            eprintln!(
+                "[rsforge:c-lib] archive: {} ({} compiled, {} cached)",
+                out.archive_path.display(),
+                out.compiled_count,
+                out.cached_count
+            );
+            if let Some(compdb) = out.compile_commands_path {
+                eprintln!("[rsforge:c-lib] compile_commands.json: {}", compdb.display());
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("[rsforge:c-lib] error: {err}");
             ExitCode::FAILURE
         }
     }

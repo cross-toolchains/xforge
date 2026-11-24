@@ -33,6 +33,14 @@ pub mod rsforge_api {
     pub enum StepKind {
         WriteFile { path: PathBuf, contents: String },
         Run { program: String, args: Vec<String> },
+        CLibrary {
+            name: String,
+            sources: Vec<String>,
+            include_dirs: Vec<String>,
+            defines: Vec<String>,
+            flags: Vec<String>,
+            cpp: bool,
+        },
         CargoBuild { targets: Vec<String>, release: bool, extra_args: Vec<String> },
     }
 
@@ -101,6 +109,33 @@ pub mod rsforge_api {
                 },
             });
             id
+        }
+
+        pub fn add_c_library(
+            &mut self,
+            name: &str,
+            sources: Vec<String>,
+            include_dirs: Vec<String>,
+            defines: Vec<String>,
+            flags: Vec<String>,
+            cpp: bool,
+        ) -> (StepId, LazyPath) {
+            let id = StepId(self.steps.len());
+            let lib_rel = PathBuf::from("clib").join(format!("lib{name}.a"));
+            self.steps.push(Step {
+                id,
+                name: format!("c-lib:{name}"),
+                deps: Vec::new(),
+                kind: StepKind::CLibrary {
+                    name: name.to_string(),
+                    sources,
+                    include_dirs,
+                    defines,
+                    flags,
+                    cpp,
+                },
+            });
+            (id, LazyPath::Generated { step: id, rel: lib_rel })
         }
 
         pub fn add_cargo_build(&mut self, name: &str, targets: Vec<String>) -> StepId {
@@ -226,6 +261,48 @@ pub mod rsforge_api {
                         .map_err(|e| format!("failed to run `{program}`: {e}"))?;
                     if !status.success() {
                         return Err(format!("step `{}` failed", step.name));
+                    }
+                    Ok(false)
+                }
+                StepKind::CLibrary {
+                    name,
+                    sources,
+                    include_dirs,
+                    defines,
+                    flags,
+                    cpp,
+                } => {
+                    let mut cmd = Command::new(&self.rsforge_bin);
+                    cmd.arg("c-lib")
+                        .arg("-C")
+                        .arg(&self.project_dir)
+                        .arg("--name")
+                        .arg(name)
+                        .arg("--out-dir")
+                        .arg(self.cache_dir.join("gen").join("clib"));
+                    if *cpp {
+                        cmd.arg("--cpp");
+                    }
+                    if let Some(first_target) = self.cli_targets.first() {
+                        cmd.arg("-t").arg(first_target);
+                    }
+                    for s in sources {
+                        cmd.arg("--src").arg(s);
+                    }
+                    for i in include_dirs {
+                        cmd.arg("-I").arg(i);
+                    }
+                    for d in defines {
+                        cmd.arg("-D").arg(d);
+                    }
+                    for f in flags {
+                        cmd.arg("--flag").arg(f);
+                    }
+                    let status = cmd
+                        .status()
+                        .map_err(|e| format!("failed to run rsforge c-lib step: {e}"))?;
+                    if !status.success() {
+                        return Err(format!("c-lib step `{}` failed", step.name));
                     }
                     Ok(false)
                 }
