@@ -137,58 +137,122 @@ pub mod rsforge_api {
         }
 
         pub fn execute(&self) -> Result<(), String> {
-            let order = self.topo_sort()?;
-            for id in order {
-                let step = &self.steps[id.0];
-                eprintln!("[rsforge:make] step `{}`", step.name);
-                match &step.kind {
-                    StepKind::WriteFile { path, contents } => {
-                        if let Ok(existing) = fs::read_to_string(path) {
-                            if existing == *contents {
-                                eprintln!("[rsforge:make] step `{}` (cached)", step.name);
-                                continue;
+            // Validate acyclicity before spawning any worker threads.
+            let _ = self.topo_sort()?;
+            let total = self.steps.len();
+            if total == 0 {
+                return Ok(());
+            }
+
+            let mut remaining_deps: Vec<usize> = self.steps.iter().map(|s| s.deps.len()).collect();
+            let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); total];
+            for step in &self.steps {
+                for dep in &step.deps {
+                    dependents[dep.0].push(step.id.0);
+                }
+            }
+
+            let mut ready: Vec<usize> = remaining_deps
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &deg)| if deg == 0 { Some(i) } else { None })
+                .collect();
+
+            let mut completed = 0usize;
+            while !ready.is_empty() {
+                let wave = std::mem::take(&mut ready);
+                let wave_errors: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+                let done_counter = std::sync::atomic::AtomicUsize::new(completed);
+
+                std::thread::scope(|scope| {
+                    for &idx in &wave {
+                        let step = &self.steps[idx];
+                        let wave_errors = &wave_errors;
+                        let done_counter = &done_counter;
+                        scope.spawn(move || {
+                            match self.run_single_step(step) {
+                                Ok(cached) => {
+                                    let n = done_counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                                    let tag = if cached { "cached" } else { "ok" };
+                                    eprintln!("[rsforge:make {n}/{total}] `{}` ({tag})", step.name);
+                                }
+                                Err(err) => {
+                                    eprintln!("[rsforge:make] `{}` FAILED: {err}", step.name);
+                                    wave_errors.lock().unwrap().push(err);
+                                }
                             }
-                        }
-                        if let Some(parent) = path.parent() {
-                            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                        }
-                        fs::write(path, contents).map_err(|e| e.to_string())?;
+                        });
                     }
-                    StepKind::Run { program, args } => {
-                        let status = Command::new(program)
-                            .current_dir(&self.project_dir)
-                            .args(args)
-                            .status()
-                            .map_err(|e| format!("failed to run `{program}`: {e}"))?;
-                        if !status.success() {
-                            return Err(format!("step `{}` failed", step.name));
-                        }
-                    }
-                    StepKind::CargoBuild { targets, release, extra_args } => {
-                        let mut cmd = Command::new(&self.rsforge_bin);
-                        cmd.arg("build")
-                            .arg("--no-script")
-                            .arg("-C")
-                            .arg(&self.project_dir);
-                        if *release {
-                            cmd.arg("--release");
-                        }
-                        for t in targets {
-                            cmd.arg("-t").arg(t);
-                        }
-                        for a in extra_args {
-                            cmd.arg(a);
-                        }
-                        let status = cmd
-                            .status()
-                            .map_err(|e| format!("failed to run rsforge cargo step: {e}"))?;
-                        if !status.success() {
-                            return Err(format!("cargo step `{}` failed", step.name));
+                });
+
+                let errs = wave_errors.into_inner().unwrap();
+                if !errs.is_empty() {
+                    return Err(errs.join("; "));
+                }
+
+                completed += wave.len();
+                for idx in wave {
+                    for &next in &dependents[idx] {
+                        remaining_deps[next] -= 1;
+                        if remaining_deps[next] == 0 {
+                            ready.push(next);
                         }
                     }
                 }
             }
+
             Ok(())
+        }
+
+        fn run_single_step(&self, step: &Step) -> Result<bool, String> {
+            match &step.kind {
+                StepKind::WriteFile { path, contents } => {
+                    if let Ok(existing) = fs::read_to_string(path) {
+                        if existing == *contents {
+                            return Ok(true);
+                        }
+                    }
+                    if let Some(parent) = path.parent() {
+                        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    fs::write(path, contents).map_err(|e| e.to_string())?;
+                    Ok(false)
+                }
+                StepKind::Run { program, args } => {
+                    let status = Command::new(program)
+                        .current_dir(&self.project_dir)
+                        .args(args)
+                        .status()
+                        .map_err(|e| format!("failed to run `{program}`: {e}"))?;
+                    if !status.success() {
+                        return Err(format!("step `{}` failed", step.name));
+                    }
+                    Ok(false)
+                }
+                StepKind::CargoBuild { targets, release, extra_args } => {
+                    let mut cmd = Command::new(&self.rsforge_bin);
+                    cmd.arg("build")
+                        .arg("--no-script")
+                        .arg("-C")
+                        .arg(&self.project_dir);
+                    if *release {
+                        cmd.arg("--release");
+                    }
+                    for t in targets {
+                        cmd.arg("-t").arg(t);
+                    }
+                    for a in extra_args {
+                        cmd.arg(a);
+                    }
+                    let status = cmd
+                        .status()
+                        .map_err(|e| format!("failed to run rsforge cargo step: {e}"))?;
+                    if !status.success() {
+                        return Err(format!("cargo step `{}` failed", step.name));
+                    }
+                    Ok(false)
+                }
+            }
         }
 
         fn topo_sort(&self) -> Result<Vec<StepId>, String> {

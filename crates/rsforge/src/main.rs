@@ -14,6 +14,7 @@ mod proxy;
 mod runner;
 mod target;
 mod toolchain;
+mod watch;
 
 use std::env;
 use std::path::PathBuf;
@@ -37,6 +38,7 @@ fn print_usage() {
            --android-ndk <PATH>      Android NDK root path (or ANDROID_NDK_HOME)\n  \
            --sysroot <PATH>          Generic sysroot override (or RSFORGE_SYSROOT)\n  \
            --no-script               Bypass forge.rs and run CargoStep directly\n  \
+           -w, --watch               Watch project files and rebuild incrementally on changes\n  \
            --release                 Build artifacts in release mode\n  \
            -h, --help                Show this help",
         env!("CARGO_PKG_VERSION")
@@ -74,6 +76,7 @@ fn main() -> ExitCode {
     let mut targets = Vec::new();
     let mut release = false;
     let mut no_script = false;
+    let mut watch_mode = false;
     let mut apple_sdk = None;
     let mut msvc_sdk = None;
     let mut accept_ms_license = false;
@@ -89,6 +92,7 @@ fn main() -> ExitCode {
             }
             "--release" => release = true,
             "--no-script" => no_script = true,
+            "-w" | "--watch" => watch_mode = true,
             "--accept-ms-license" => accept_ms_license = true,
             "-t" | "--target" => {
                 let Some(val) = args.next() else {
@@ -157,7 +161,14 @@ fn main() -> ExitCode {
         extra_cargo_args,
     };
 
-    match run_build(&req) {
+    let result = if watch_mode {
+        let dir = req.project_dir.clone();
+        watch::watch_loop(&dir, || run_build(&req))
+    } else {
+        run_build(&req)
+    };
+
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("[rsforge] error: {err}");
