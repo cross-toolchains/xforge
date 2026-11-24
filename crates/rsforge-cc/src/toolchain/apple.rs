@@ -75,7 +75,7 @@ fn resolve_apple_sdk(sdk_name: &str, opts: &ToolchainOptions) -> Result<String, 
                 out_dir.display()
             );
             let status = Command::new(&xmac)
-                .arg("--output")
+                .args(["splat", "--accept-license", "--output"])
                 .arg(&out_dir)
                 .status()
                 .map_err(|e| format!("failed to run xmac: {e}"))?;

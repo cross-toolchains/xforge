@@ -31,6 +31,7 @@ fn print_usage() {
            --msvc-sdk <PATH>         xwin-style MSVC CRT + Windows SDK path (or RSFORGE_MSVC_SDK)\n  \
            --accept-ms-license       Accept Microsoft license to auto-fetch MSVC SDK via xwin\n  \
            --android-ndk <PATH>      Android NDK root path (or ANDROID_NDK_HOME)\n  \
+           --accept-android-license  Accept Android SDK license to auto-fetch sysroot via xdroid\n  \
            --sysroot <PATH>          Generic sysroot override (or RSFORGE_SYSROOT)\n  \
            --no-script               Bypass forge.rs and run CargoStep directly\n  \
            -w, --watch               Watch project files and rebuild incrementally on changes\n  \
@@ -81,6 +82,7 @@ fn main() -> ExitCode {
     let mut msvc_sdk = None;
     let mut accept_ms_license = false;
     let mut android_ndk = None;
+    let mut accept_android_license = false;
     let mut sysroot = None;
     let mut extra_cargo_args = Vec::new();
 
@@ -95,6 +97,7 @@ fn main() -> ExitCode {
             "-w" | "--watch" => watch_mode = true,
             "--accept-apple-license" => accept_apple_license = true,
             "--accept-ms-license" => accept_ms_license = true,
+            "--accept-android-license" => accept_android_license = true,
             "-t" | "--target" => {
                 let Some(val) = args.next() else {
                     eprintln!("[rsforge] missing value for {arg}");
@@ -159,6 +162,7 @@ fn main() -> ExitCode {
             sysroot,
             accept_ms_license,
             accept_apple_license,
+            accept_android_license,
         },
         extra_cargo_args,
     };

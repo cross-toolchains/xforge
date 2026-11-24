@@ -30,6 +30,7 @@ pub struct ToolchainOptions {
     pub sysroot: Option<PathBuf>,
     pub accept_ms_license: bool,
     pub accept_apple_license: bool,
+    pub accept_android_license: bool,
 }
 
 pub fn cache_root() -> PathBuf {
