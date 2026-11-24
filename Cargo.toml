@@ -7,6 +7,9 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+authors = ["The Rsforge Project Developers and Contributors"]
+description = "A deterministic, programmable build system and hermetic cross-compilation toolchain for Rust."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/cross-toolchains/rsforge"
-description = "A deterministic, programmable build system and hermetic cross-compilation toolchain for Rust."
+keywords = ["build-system", "cross-compile", "toolchain", "cargo", "linker"]
+categories = ["development-tools::build-utils", "development-tools", "command-line-utilities"]
