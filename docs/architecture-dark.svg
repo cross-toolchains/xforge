@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 364" width="100%" role="img" aria-label="rsforge architecture diagram (dark)">
+  <style>
+    text {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace;
+    }
+    @keyframes flowDash {
+      to { stroke-dashoffset: -32; }
+    }
+    .flow-track {
+      fill: none;
+      stroke-width: 1.5;
+      stroke-opacity: 0.25;
+    }
+    .flow-pulse {
+      fill: none;
+      stroke-width: 2;
+      stroke-dasharray: 6 10;
+      animation: flowDash 1.1s linear infinite;
+    }
+  </style>
+
+  <defs>
+    <marker id="arr-1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#818cf8" />
+    </marker>
+    <marker id="arr-2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+    </marker>
+    <marker id="arr-3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399" />
+    </marker>
+    <marker id="arr-4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24" />
+    </marker>
+
+    <!-- Non-overlapping data-flow paths -->
+    <path id="p-cli-boot" d="M 105 102 L 105 130" />
+    <path id="p-boot-cfg" d="M 190 163 C 213 163, 213 73, 231 73" />
+    <path id="p-cfg-dag" d="M 320 102 L 320 130" />
+    <path id="p-dag-cas" d="M 405 163 C 430 163, 430 71, 451 71" />
+    <path id="p-cas-gen" d="M 562 98 L 562 122" />
+    <path id="p-gen-cmp" d="M 562 172 L 562 194" />
+    <path id="p-tool-cmp" d="M 562 276 L 562 254" />
+    <path id="p-cmp-out" d="M 670 224 L 721 224" />
+    <path id="p-dag-ide" d="M 320 192 L 320 338 Q 320 346, 328 346 L 804 346 Q 812 346, 812 338 L 812 326" />
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0.5" y="0.5" width="919" height="363" rx="12" fill="#0d1117" stroke="#30363d" />
+
+  <!-- Column Headers -->
+  <text x="20" y="28" font-size="11" font-weight="700" fill="#818cf8">1. CLI</text>
+  <text x="235" y="28" font-size="11" font-weight="700" fill="#38bdf8">2. Configure</text>
+  <text x="455" y="28" font-size="11" font-weight="700" fill="#34d399">3. Make</text>
+  <text x="725" y="28" font-size="11" font-weight="700" fill="#fbbf24">4. Output</text>
+
+  <!-- Animated Data Flow Tracks & Packets -->
+  <g>
+    <use href="#p-cli-boot" class="flow-track" stroke="#818cf8" />
+    <use href="#p-cli-boot" class="flow-pulse" stroke="#818cf8" marker-end="url(#arr-1)" />
+    <circle r="3" fill="#818cf8"><animateMotion dur="1.4s" repeatCount="indefinite"><mpath href="#p-cli-boot"/></animateMotion></circle>
+
+    <use href="#p-boot-cfg" class="flow-track" stroke="#818cf8" />
+    <use href="#p-boot-cfg" class="flow-pulse" stroke="#818cf8" marker-end="url(#arr-2)" />
+    <circle r="3" fill="#38bdf8"><animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#p-boot-cfg"/></animateMotion></circle>
+
+    <use href="#p-cfg-dag" class="flow-track" stroke="#38bdf8" />
+    <use href="#p-cfg-dag" class="flow-pulse" stroke="#38bdf8" marker-end="url(#arr-2)" />
+    <circle r="3" fill="#38bdf8"><animateMotion dur="1.4s" repeatCount="indefinite"><mpath href="#p-cfg-dag"/></animateMotion></circle>
+
+    <use href="#p-dag-cas" class="flow-track" stroke="#38bdf8" />
+    <use href="#p-dag-cas" class="flow-pulse" stroke="#38bdf8" marker-end="url(#arr-3)" />
+    <circle r="3" fill="#34d399"><animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#p-dag-cas"/></animateMotion></circle>
+
+    <use href="#p-cas-gen" class="flow-track" stroke="#34d399" />
+    <use href="#p-cas-gen" class="flow-pulse" stroke="#34d399" marker-end="url(#arr-3)" />
+    <circle r="3" fill="#34d399"><animateMotion dur="1.2s" repeatCount="indefinite"><mpath href="#p-cas-gen"/></animateMotion></circle>
+
+    <use href="#p-gen-cmp" class="flow-track" stroke="#34d399" />
+    <use href="#p-gen-cmp" class="flow-pulse" stroke="#34d399" marker-end="url(#arr-3)" />
+    <circle r="3" fill="#34d399"><animateMotion dur="1.2s" begin="0.3s" repeatCount="indefinite"><mpath href="#p-gen-cmp"/></animateMotion></circle>
+
+    <use href="#p-tool-cmp" class="flow-track" stroke="#fbbf24" />
+    <use href="#p-tool-cmp" class="flow-pulse" stroke="#fbbf24" marker-end="url(#arr-4)" />
+
+    <use href="#p-cmp-out" class="flow-track" stroke="#34d399" />
+    <use href="#p-cmp-out" class="flow-pulse" stroke="#34d399" marker-end="url(#arr-4)" />
+    <circle r="3.5" fill="#fbbf24"><animateMotion dur="1.3s" repeatCount="indefinite"><mpath href="#p-cmp-out"/></animateMotion></circle>
+
+    <use href="#p-dag-ide" class="flow-track" stroke="#38bdf8" />
+    <use href="#p-dag-ide" class="flow-pulse" stroke="#38bdf8" marker-end="url(#arr-2)" />
+  </g>
+
+  <!-- Edge Labels -->
+  <text x="572" y="187" font-size="10" class="mono" fill="#8b949e">LazyPath</text>
+  <text x="572" y="268" font-size="10" class="mono" fill="#8b949e">inject</text>
+
+  <!-- Stage 1 Nodes -->
+  <rect x="20" y="44" width="170" height="58" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5" />
+  <text x="34" y="67" font-size="12" font-weight="600" fill="#e6edf3">Manifest &amp; Pkg Cache</text>
+  <text x="34" y="85" font-size="11" class="mono" fill="#8b949e">Cargo.toml / Forge.toml</text>
+
+  <rect x="20" y="134" width="170" height="58" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5" />
+  <text x="34" y="157" font-size="12" font-weight="600" fill="#e6edf3">Build Runner</text>
+  <text x="34" y="175" font-size="11" class="mono" fill="#8b949e">forge.rs -&gt; binary</text>
+
+  <!-- Stage 2 Nodes -->
+  <rect x="235" y="44" width="170" height="58" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5" />
+  <text x="249" y="67" font-size="12" font-weight="600" fill="#e6edf3">build(b: &amp;mut Build)</text>
+  <text x="249" y="85" font-size="11" class="mono" fill="#8b949e">build API</text>
+
+  <rect x="235" y="134" width="170" height="58" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5" />
+  <text x="249" y="157" font-size="12" font-weight="600" fill="#e6edf3">Step DAG &amp; LazyPath</text>
+  <text x="249" y="175" font-size="11" class="mono" fill="#8b949e">deferred paths</text>
+
+  <!-- Stage 3 Nodes -->
+  <rect x="455" y="44" width="215" height="54" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5" />
+  <text x="469" y="66" font-size="12" font-weight="600" fill="#e6edf3">Scheduler &amp; CAS</text>
+  <text x="469" y="84" font-size="11" class="mono" fill="#8b949e">content-hashed cache</text>
+
+  <rect x="455" y="126" width="215" height="46" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5" />
+  <text x="469" y="146" font-size="12" font-weight="600" fill="#e6edf3">Run / WriteStep</text>
+  <text x="469" y="162" font-size="11" class="mono" fill="#8b949e">codegen / build_options</text>
+
+  <rect x="455" y="198" width="215" height="52" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5" />
+  <text x="469" y="220" font-size="12" font-weight="600" fill="#e6edf3">CargoStep / CCompileStep</text>
+  <text x="469" y="238" font-size="11" class="mono" fill="#8b949e">compile &amp; link</text>
+
+  <!-- Injected Toolchain -->
+  <rect x="455" y="276" width="215" height="46" rx="8" fill="#2a2111" stroke="#b45309" stroke-width="1.5" />
+  <text x="469" y="296" font-size="12" font-weight="600" fill="#fde68a">Toolchain Backend</text>
+  <text x="469" y="312" font-size="11" class="mono" fill="#fbbf24">clang / lld / sysroot</text>
+
+  <!-- Stage 4 Nodes -->
+  <rect x="725" y="198" width="175" height="52" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5" />
+  <text x="739" y="220" font-size="12" font-weight="600" fill="#e6edf3">Artifacts</text>
+  <text x="739" y="238" font-size="11" class="mono" fill="#8b949e">rsforge-out/</text>
+
+  <rect x="725" y="276" width="175" height="46" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5" />
+  <text x="739" y="296" font-size="12" font-weight="600" fill="#e6edf3">IDE Metadata</text>
+  <text x="739" y="312" font-size="11" class="mono" fill="#8b949e">rust-project.json</text>
+</svg>

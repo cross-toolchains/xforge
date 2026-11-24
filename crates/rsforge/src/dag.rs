@@ -1,0 +1,314 @@
+//! Two-phase `forge.rs` Build Runner bootstrapper and DAG engine.
+//!
+//! Mirrors `zig build`'s Configure -> Make split:
+//! 1. Compiles `<project>/forge.rs` together with the zero-dependency build API prelude
+//!    into a content-hashed runner binary cached under `.rsforge-cache/runner/`.
+//! 2. Runs `build(&mut Build)` to construct an explicit `Step` DAG with `LazyPath` edges.
+//! 3. Topologically sorts and executes the DAG (detecting cycles before running steps).
+
+use std::collections::hash_map::DefaultHasher;
+use std::fs;
+use std::hash::{Hash, Hasher};
+use std::path::Path;
+use std::process::Command;
+
+/// Minimal embedded build API prelude injected when compiling a project's `forge.rs`.
+/// Keeps `forge.rs` zero-dependency and fast to compile while providing Configure -> Make DAG semantics.
+const BUILD_API_PRELUDE: &str = r#"
+pub mod rsforge_api {
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub struct StepId(pub usize);
+
+    #[derive(Debug, Clone)]
+    pub enum LazyPath {
+        Src(PathBuf),
+        Generated { step: StepId, rel: PathBuf },
+    }
+
+    pub enum StepKind {
+        WriteFile { path: PathBuf, contents: String },
+        Run { program: String, args: Vec<String> },
+        CargoBuild { targets: Vec<String>, release: bool, extra_args: Vec<String> },
+    }
+
+    pub struct Step {
+        pub id: StepId,
+        pub name: String,
+        pub deps: Vec<StepId>,
+        pub kind: StepKind,
+    }
+
+    pub struct Build {
+        pub project_dir: PathBuf,
+        pub cache_dir: PathBuf,
+        pub rsforge_bin: PathBuf,
+        pub cli_targets: Vec<String>,
+        pub release: bool,
+        steps: Vec<Step>,
+    }
+
+    impl Build {
+        pub fn new(
+            project_dir: PathBuf,
+            cache_dir: PathBuf,
+            rsforge_bin: PathBuf,
+            cli_targets: Vec<String>,
+            release: bool,
+        ) -> Self {
+            Self {
+                project_dir,
+                cache_dir,
+                rsforge_bin,
+                cli_targets,
+                release,
+                steps: Vec::new(),
+            }
+        }
+
+        pub fn path(&self, rel: impl Into<PathBuf>) -> LazyPath {
+            LazyPath::Src(self.project_dir.join(rel.into()))
+        }
+
+        pub fn add_write_file(&mut self, name: &str, rel_path: impl Into<PathBuf>, contents: impl Into<String>) -> (StepId, LazyPath) {
+            let rel = rel_path.into();
+            let id = StepId(self.steps.len());
+            self.steps.push(Step {
+                id,
+                name: name.to_string(),
+                deps: Vec::new(),
+                kind: StepKind::WriteFile {
+                    path: self.cache_dir.join("gen").join(&rel),
+                    contents: contents.into(),
+                },
+            });
+            (id, LazyPath::Generated { step: id, rel })
+        }
+
+        pub fn add_run(&mut self, name: &str, program: impl Into<String>, args: Vec<String>) -> StepId {
+            let id = StepId(self.steps.len());
+            self.steps.push(Step {
+                id,
+                name: name.to_string(),
+                deps: Vec::new(),
+                kind: StepKind::Run {
+                    program: program.into(),
+                    args,
+                },
+            });
+            id
+        }
+
+        pub fn add_cargo_build(&mut self, name: &str, targets: Vec<String>) -> StepId {
+            let id = StepId(self.steps.len());
+            let effective_targets = if self.cli_targets.is_empty() {
+                targets
+            } else {
+                self.cli_targets.clone()
+            };
+            self.steps.push(Step {
+                id,
+                name: name.to_string(),
+                deps: Vec::new(),
+                kind: StepKind::CargoBuild {
+                    targets: effective_targets,
+                    release: self.release,
+                    extra_args: Vec::new(),
+                },
+            });
+            id
+        }
+
+        pub fn depend_on(&mut self, step: StepId, dep: StepId) {
+            if let Some(s) = self.steps.get_mut(step.0) {
+                s.deps.push(dep);
+            }
+        }
+
+        pub fn resolve(&self, path: &LazyPath) -> PathBuf {
+            match path {
+                LazyPath::Src(p) => p.clone(),
+                LazyPath::Generated { rel, .. } => self.cache_dir.join("gen").join(rel),
+            }
+        }
+
+        pub fn execute(&self) -> Result<(), String> {
+            let order = self.topo_sort()?;
+            for id in order {
+                let step = &self.steps[id.0];
+                eprintln!("[rsforge:make] step `{}`", step.name);
+                match &step.kind {
+                    StepKind::WriteFile { path, contents } => {
+                        if let Some(parent) = path.parent() {
+                            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                        }
+                        fs::write(path, contents).map_err(|e| e.to_string())?;
+                    }
+                    StepKind::Run { program, args } => {
+                        let status = Command::new(program)
+                            .current_dir(&self.project_dir)
+                            .args(args)
+                            .status()
+                            .map_err(|e| format!("failed to run `{program}`: {e}"))?;
+                        if !status.success() {
+                            return Err(format!("step `{}` failed", step.name));
+                        }
+                    }
+                    StepKind::CargoBuild { targets, release, extra_args } => {
+                        let mut cmd = Command::new(&self.rsforge_bin);
+                        cmd.arg("build")
+                            .arg("--no-script")
+                            .arg("-C")
+                            .arg(&self.project_dir);
+                        if *release {
+                            cmd.arg("--release");
+                        }
+                        for t in targets {
+                            cmd.arg("-t").arg(t);
+                        }
+                        for a in extra_args {
+                            cmd.arg(a);
+                        }
+                        let status = cmd
+                            .status()
+                            .map_err(|e| format!("failed to run rsforge cargo step: {e}"))?;
+                        if !status.success() {
+                            return Err(format!("cargo step `{}` failed", step.name));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
+
+        fn topo_sort(&self) -> Result<Vec<StepId>, String> {
+            let mut state: BTreeMap<usize, u8> = BTreeMap::new();
+            let mut order = Vec::with_capacity(self.steps.len());
+
+            fn visit(
+                id: usize,
+                steps: &[Step],
+                state: &mut BTreeMap<usize, u8>,
+                order: &mut Vec<StepId>,
+            ) -> Result<(), String> {
+                match state.get(&id).copied().unwrap_or(0) {
+                    1 => return Err(format!("cycle detected in build DAG at step `{}`", steps[id].name)),
+                    2 => return Ok(()),
+                    _ => {}
+                }
+                state.insert(id, 1);
+                for dep in &steps[id].deps {
+                    visit(dep.0, steps, state, order)?;
+                }
+                state.insert(id, 2);
+                order.push(StepId(id));
+                Ok(())
+            }
+
+            for step in &self.steps {
+                visit(step.id.0, &self.steps, &mut state, &mut order)?;
+            }
+            Ok(order)
+        }
+    }
+}
+
+pub use rsforge_api::{Build, LazyPath, StepId};
+"#;
+
+const RUNNER_HARNESS_MAIN: &str = r#"
+fn main() -> std::process::ExitCode {
+    let mut args = std::env::args().skip(1);
+    let project_dir = std::path::PathBuf::from(args.next().expect("project_dir"));
+    let cache_dir = std::path::PathBuf::from(args.next().expect("cache_dir"));
+    let rsforge_bin = std::path::PathBuf::from(args.next().expect("rsforge_bin"));
+    let release = args.next().as_deref() == Some("1");
+    let cli_targets: Vec<String> = args.collect();
+
+    let mut b = Build::new(project_dir, cache_dir, rsforge_bin, cli_targets, release);
+    build(&mut b);
+    match b.execute() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("[rsforge:runner] error: {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+"#;
+
+/// Compiles (with hash-based caching) and executes `<project_dir>/forge.rs`.
+pub fn run_forge_script(
+    project_dir: &Path,
+    rustc: &Path,
+    rsforge_bin: &Path,
+    targets: &[String],
+    release: bool,
+) -> Result<(), String> {
+    let script_path = project_dir.join("forge.rs");
+    let user_src = fs::read_to_string(&script_path)
+        .map_err(|e| format!("failed to read {}: {e}", script_path.display()))?;
+
+    let cache_dir = project_dir.join(".rsforge-cache");
+    let runner_dir = cache_dir.join("runner");
+    fs::create_dir_all(&runner_dir)
+        .map_err(|e| format!("failed to create {}: {e}", runner_dir.display()))?;
+
+    let mut hasher = DefaultHasher::new();
+    user_src.hash(&mut hasher);
+    BUILD_API_PRELUDE.hash(&mut hasher);
+    let key = format!("{:016x}", hasher.finish());
+
+    let bin_name = if cfg!(windows) {
+        format!("runner-{key}.exe")
+    } else {
+        format!("runner-{key}")
+    };
+    let runner_bin = runner_dir.join(bin_name);
+
+    if !runner_bin.is_file() {
+        eprintln!("[rsforge] compiling forge.rs runner ({key})...");
+        let combined_src = format!("{BUILD_API_PRELUDE}\n{user_src}\n{RUNNER_HARNESS_MAIN}");
+        let combined_path = runner_dir.join(format!("runner-{key}.rs"));
+        fs::write(&combined_path, combined_src)
+            .map_err(|e| format!("failed to write {}: {e}", combined_path.display()))?;
+
+        let status = Command::new(rustc)
+            .arg("--edition=2024")
+            .arg("-O")
+            .arg(&combined_path)
+            .arg("-o")
+            .arg(&runner_bin)
+            .status()
+            .map_err(|e| format!("failed to invoke `{}`: {e}", rustc.display()))?;
+        if !status.success() {
+            return Err("failed to compile forge.rs".to_string());
+        }
+    } else {
+        eprintln!("[rsforge] reusing cached forge.rs runner ({key})");
+    }
+
+    let mut cmd = Command::new(&runner_bin);
+    cmd.arg(project_dir)
+        .arg(&cache_dir)
+        .arg(rsforge_bin)
+        .arg(if release { "1" } else { "0" });
+    for t in targets {
+        cmd.arg(t);
+    }
+
+    let status = cmd
+        .status()
+        .map_err(|e| format!("failed to run {}: {e}", runner_bin.display()))?;
+    if !status.success() {
+        return Err(format!(
+            "forge.rs runner exited with status {:?}",
+            status.code()
+        ));
+    }
+    Ok(())
+}
