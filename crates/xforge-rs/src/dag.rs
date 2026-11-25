@@ -2,7 +2,7 @@
 //!
 //! Mirrors `zig build`'s Configure -> Make split:
 //! 1. Compiles `<project>/forge.rs` together with the zero-dependency build API prelude
-//!    into a content-hashed runner binary cached under `target/rsforge-cache/runner/`.
+//!    into a content-hashed runner binary cached under `target/xforge-cache/runner/`.
 //! 2. Runs `build(&mut Build)` to construct an explicit `Step` DAG with `LazyPath` edges.
 //! 3. Topologically sorts and executes the DAG (detecting cycles before running steps).
 
@@ -10,12 +10,12 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use rsforge_cache::sha256_bytes;
+use xforge_cache::sha256_bytes;
 
 /// Minimal embedded build API prelude injected when compiling a project's `forge.rs`.
 /// Keeps `forge.rs` zero-dependency and fast to compile while providing Configure -> Make DAG semantics.
 const BUILD_API_PRELUDE: &str = r#"
-pub mod rsforge_api {
+pub mod xforge_api {
     use std::collections::BTreeMap;
     use std::fs;
     use std::path::PathBuf;
@@ -54,7 +54,7 @@ pub mod rsforge_api {
     pub struct Build {
         pub project_dir: PathBuf,
         pub cache_dir: PathBuf,
-        pub rsforge_bin: PathBuf,
+        pub xforge_bin: PathBuf,
         pub cli_targets: Vec<String>,
         pub release: bool,
         steps: Vec<Step>,
@@ -64,14 +64,14 @@ pub mod rsforge_api {
         pub fn new(
             project_dir: PathBuf,
             cache_dir: PathBuf,
-            rsforge_bin: PathBuf,
+            xforge_bin: PathBuf,
             cli_targets: Vec<String>,
             release: bool,
         ) -> Self {
             Self {
                 project_dir,
                 cache_dir,
-                rsforge_bin,
+                xforge_bin,
                 cli_targets,
                 release,
                 steps: Vec::new(),
@@ -209,10 +209,10 @@ pub mod rsforge_api {
                                 Ok(cached) => {
                                     let n = done_counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
                                     let tag = if cached { "cached" } else { "ok" };
-                                    eprintln!("[rsforge:make {n}/{total}] `{}` ({tag})", step.name);
+                                    eprintln!("[xforge:make {n}/{total}] `{}` ({tag})", step.name);
                                 }
                                 Err(err) => {
-                                    eprintln!("[rsforge:make] `{}` FAILED: {err}", step.name);
+                                    eprintln!("[xforge:make] `{}` FAILED: {err}", step.name);
                                     wave_errors.lock().unwrap().push(err);
                                 }
                             }
@@ -272,7 +272,7 @@ pub mod rsforge_api {
                     flags,
                     cpp,
                 } => {
-                    let mut cmd = Command::new(&self.rsforge_bin);
+                    let mut cmd = Command::new(&self.xforge_bin);
                     cmd.arg("c-lib")
                         .arg("-C")
                         .arg(&self.project_dir)
@@ -300,14 +300,14 @@ pub mod rsforge_api {
                     }
                     let status = cmd
                         .status()
-                        .map_err(|e| format!("failed to run rsforge c-lib step: {e}"))?;
+                        .map_err(|e| format!("failed to run xforge c-lib step: {e}"))?;
                     if !status.success() {
                         return Err(format!("c-lib step `{}` failed", step.name));
                     }
                     Ok(false)
                 }
                 StepKind::CargoBuild { targets, release, extra_args } => {
-                    let mut cmd = Command::new(&self.rsforge_bin);
+                    let mut cmd = Command::new(&self.xforge_bin);
                     cmd.arg("build")
                         .arg("--no-script")
                         .arg("-C")
@@ -323,7 +323,7 @@ pub mod rsforge_api {
                     }
                     let status = cmd
                         .status()
-                        .map_err(|e| format!("failed to run rsforge cargo step: {e}"))?;
+                        .map_err(|e| format!("failed to run xforge cargo step: {e}"))?;
                     if !status.success() {
                         return Err(format!("cargo step `{}` failed", step.name));
                     }
@@ -364,7 +364,7 @@ pub mod rsforge_api {
     }
 }
 
-pub use rsforge_api::{Build, LazyPath, StepId};
+pub use xforge_api::{Build, LazyPath, StepId};
 "#;
 
 const RUNNER_HARNESS_MAIN: &str = r#"
@@ -372,16 +372,16 @@ fn main() -> std::process::ExitCode {
     let mut args = std::env::args().skip(1);
     let project_dir = std::path::PathBuf::from(args.next().expect("project_dir"));
     let cache_dir = std::path::PathBuf::from(args.next().expect("cache_dir"));
-    let rsforge_bin = std::path::PathBuf::from(args.next().expect("rsforge_bin"));
+    let xforge_bin = std::path::PathBuf::from(args.next().expect("xforge_bin"));
     let release = args.next().as_deref() == Some("1");
     let cli_targets: Vec<String> = args.collect();
 
-    let mut b = Build::new(project_dir, cache_dir, rsforge_bin, cli_targets, release);
+    let mut b = Build::new(project_dir, cache_dir, xforge_bin, cli_targets, release);
     build(&mut b);
     match b.execute() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("[rsforge:runner] error: {e}");
+            eprintln!("[xforge:runner] error: {e}");
             std::process::ExitCode::FAILURE
         }
     }
@@ -392,7 +392,7 @@ fn main() -> std::process::ExitCode {
 pub fn run_forge_script(
     project_dir: &Path,
     rustc: &Path,
-    rsforge_bin: &Path,
+    xforge_bin: &Path,
     targets: &[String],
     release: bool,
 ) -> Result<(), String> {
@@ -400,7 +400,7 @@ pub fn run_forge_script(
     let user_src = fs::read_to_string(&script_path)
         .map_err(|e| format!("failed to read {}: {e}", script_path.display()))?;
 
-    let cache_dir = project_dir.join("target").join("rsforge-cache");
+    let cache_dir = project_dir.join("target").join("xforge-cache");
     let runner_dir = cache_dir.join("runner");
     fs::create_dir_all(&runner_dir)
         .map_err(|e| format!("failed to create {}: {e}", runner_dir.display()))?;
@@ -416,7 +416,7 @@ pub fn run_forge_script(
     let runner_bin = runner_dir.join(bin_name);
 
     if !runner_bin.is_file() {
-        eprintln!("[rsforge] compiling forge.rs runner ({key})...");
+        eprintln!("[xforge] compiling forge.rs runner ({key})...");
         let combined_src = format!("{BUILD_API_PRELUDE}\n{user_src}\n{RUNNER_HARNESS_MAIN}");
         let combined_path = runner_dir.join(format!("runner-{key}.rs"));
         fs::write(&combined_path, combined_src)
@@ -434,13 +434,13 @@ pub fn run_forge_script(
             return Err("failed to compile forge.rs".to_string());
         }
     } else {
-        eprintln!("[rsforge] reusing cached forge.rs runner ({key})");
+        eprintln!("[xforge] reusing cached forge.rs runner ({key})");
     }
 
     let mut cmd = Command::new(&runner_bin);
     cmd.arg(project_dir)
         .arg(&cache_dir)
-        .arg(rsforge_bin)
+        .arg(xforge_bin)
         .arg(if release { "1" } else { "0" });
     for t in targets {
         cmd.arg(t);

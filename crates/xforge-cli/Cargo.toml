@@ -1,0 +1,22 @@
+[package]
+name = "xforge-cli"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "Command-line interface for xforge with feature-gated language backends."
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["rust", "cpp"]
+rust = ["dep:xforge-rs"]
+cpp = ["dep:xforge-cpp"]
+go = ["dep:xforge-go"]
+
+[dependencies]
+xforge-cc.workspace = true
+xforge-rs = { workspace = true, optional = true }
+xforge-cpp = { workspace = true, optional = true }
+xforge-go = { workspace = true, optional = true }

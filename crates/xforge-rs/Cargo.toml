@@ -1,0 +1,14 @@
+[package]
+name = "xforge-rs"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "Rust backend (Cargo/rustc orchestrator, forge.rs DAG runner, and file watcher) for xforge."
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+xforge-cache.workspace = true
+xforge-cc.workspace = true

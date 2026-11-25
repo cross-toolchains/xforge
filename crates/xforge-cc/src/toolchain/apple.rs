@@ -42,7 +42,7 @@ fn resolve_apple_sdk(sdk_name: &str, opts: &ToolchainOptions) -> Result<String, 
         }
         return Ok(path.display().to_string());
     }
-    if let Ok(val) = env::var("RSFORGE_APPLE_SDK") {
+    if let Ok(val) = env::var("XFORGE_APPLE_SDK") {
         let p = PathBuf::from(&val);
         if p.is_dir() {
             return Ok(val);
@@ -62,7 +62,7 @@ fn resolve_apple_sdk(sdk_name: &str, opts: &ToolchainOptions) -> Result<String, 
 
     let accepted = opts.accept_apple_license
         || matches!(
-            env::var("RSFORGE_ACCEPT_APPLE_LICENSE").as_deref(),
+            env::var("XFORGE_ACCEPT_APPLE_LICENSE").as_deref(),
             Ok("1") | Ok("true") | Ok("yes")
         );
     if sdk_name == "macosx" && accepted {
@@ -71,7 +71,7 @@ fn resolve_apple_sdk(sdk_name: &str, opts: &ToolchainOptions) -> Result<String, 
             fs::create_dir_all(&out_dir)
                 .map_err(|e| format!("failed to create {}: {e}", out_dir.display()))?;
             eprintln!(
-                "[rsforge] fetching macOS SDK into {} via xmac...",
+                "[xforge] fetching macOS SDK into {} via xmac...",
                 out_dir.display()
             );
             let status = Command::new(&xmac)
@@ -85,12 +85,12 @@ fn resolve_apple_sdk(sdk_name: &str, opts: &ToolchainOptions) -> Result<String, 
             return Err("xmac failed to fetch MacOSX.sdk".to_string());
         }
         return Err(
-            "xmac not found in PATH or ~/.cache/rsforge/tools/bin; install xmac or pass --apple-sdk <PATH>"
+            "xmac not found in PATH or ~/.cache/xforge/tools/bin; install xmac or pass --apple-sdk <PATH>"
                 .to_string(),
         );
     }
 
     Err(format!(
-        "building for `{sdk_name}` on non-macOS host requires --apple-sdk <PATH>, RSFORGE_APPLE_SDK, or --accept-apple-license (for macosx via xmac)"
+        "building for `{sdk_name}` on non-macOS host requires --apple-sdk <PATH>, XFORGE_APPLE_SDK, or --accept-apple-license (for macosx via xmac)"
     ))
 }

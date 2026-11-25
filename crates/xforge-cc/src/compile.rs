@@ -7,7 +7,7 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use rsforge_cache::{CasStore, sha256_bytes};
+use xforge_cache::{CasStore, sha256_bytes};
 use crate::target::{TargetEnv, TargetOs, TargetSpec};
 use crate::toolchain::{ToolchainOptions, prepare_toolchain};
 
@@ -75,7 +75,7 @@ pub fn build_c_library(req: &CLibRequest) -> Result<CLibOutput, String> {
     fs::create_dir_all(&obj_dir)
         .map_err(|e| format!("failed to create {}: {e}", obj_dir.display()))?;
 
-    let cas = CasStore::new(req.project_dir.join("target").join("rsforge-cache").join("cas"));
+    let cas = CasStore::new(req.project_dir.join("target").join("xforge-cache").join("cas"));
     let compiled_count = AtomicUsize::new(0);
     let cached_count = AtomicUsize::new(0);
     let errors: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -181,7 +181,7 @@ pub fn build_c_library(req: &CLibRequest) -> Result<CLibOutput, String> {
     };
 
     eprintln!(
-        "[rsforge:c-lib] `{}` -> {} ({compiled} compiled, {cached} cached)",
+        "[xforge:c-lib] `{}` -> {} ({compiled} compiled, {cached} cached)",
         req.name,
         archive_path.display()
     );
@@ -366,7 +366,7 @@ mod tests {
 
     #[test]
     fn compiles_c_lib_with_cas_and_depfile_invalidation() {
-        let tmp = std::env::temp_dir().join("rsforge_clib_test");
+        let tmp = std::env::temp_dir().join("xforge_clib_test");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("include")).unwrap();
         fs::create_dir_all(tmp.join("src")).unwrap();

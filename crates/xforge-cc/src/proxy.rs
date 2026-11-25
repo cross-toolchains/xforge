@@ -1,8 +1,8 @@
 //! Cross-host multicall toolchain proxy.
 //!
-//! Instead of generating platform-specific shell scripts (`.sh` / `.cmd`), `rsforge`
-//! materializes links to its own executable (`rsforge-clang-cl`, `rsforge-lld-link`,
-//! `rsforge-clang`, etc.). When `cargo` or `cc-rs` invokes a proxy binary, `rsforge`
+//! Instead of generating platform-specific shell scripts (`.sh` / `.cmd`), `xforge`
+//! materializes links to its own executable (`xforge-clang-cl`, `xforge-lld-link`,
+//! `xforge-clang`, etc.). When `cargo` or `cc-rs` invokes a proxy binary, `xforge`
 //! strips conflicting `--target` arguments, injects SDK include/library paths, and
 //! forwards directly to the underlying LLVM compiler or linker.
 
@@ -12,15 +12,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-pub const ENV_PROXY_TARGET: &str = "RSFORGE_PROXY_TARGET";
-pub const ENV_PROXY_CLANG: &str = "RSFORGE_PROXY_CLANG";
-pub const ENV_PROXY_CLANGXX: &str = "RSFORGE_PROXY_CLANGXX";
-pub const ENV_PROXY_SYSROOT: &str = "RSFORGE_PROXY_SYSROOT";
-pub const ENV_MSVC_CLANG_CL: &str = "RSFORGE_PROXY_CLANG_CL";
-pub const ENV_MSVC_LLD_LINK: &str = "RSFORGE_PROXY_LLD_LINK";
-pub const ENV_MSVC_LLVM_LIB: &str = "RSFORGE_PROXY_LLVM_LIB";
-pub const ENV_MSVC_SDK_DIR: &str = "RSFORGE_PROXY_MSVC_SDK";
-pub const ENV_MSVC_ARCH: &str = "RSFORGE_PROXY_MSVC_ARCH";
+pub const ENV_PROXY_TARGET: &str = "XFORGE_PROXY_TARGET";
+pub const ENV_PROXY_CLANG: &str = "XFORGE_PROXY_CLANG";
+pub const ENV_PROXY_CLANGXX: &str = "XFORGE_PROXY_CLANGXX";
+pub const ENV_PROXY_SYSROOT: &str = "XFORGE_PROXY_SYSROOT";
+pub const ENV_MSVC_CLANG_CL: &str = "XFORGE_PROXY_CLANG_CL";
+pub const ENV_MSVC_LLD_LINK: &str = "XFORGE_PROXY_LLD_LINK";
+pub const ENV_MSVC_LLVM_LIB: &str = "XFORGE_PROXY_LLVM_LIB";
+pub const ENV_MSVC_SDK_DIR: &str = "XFORGE_PROXY_MSVC_SDK";
+pub const ENV_MSVC_ARCH: &str = "XFORGE_PROXY_MSVC_ARCH";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProxyRole {
@@ -35,34 +35,34 @@ impl ProxyRole {
     pub fn binary_name(self) -> &'static str {
         if cfg!(windows) {
             match self {
-                Self::Clang => "rsforge-clang.exe",
-                Self::ClangXx => "rsforge-clang++.exe",
-                Self::ClangCl => "rsforge-clang-cl.exe",
-                Self::LldLink => "rsforge-lld-link.exe",
-                Self::LlvmLib => "rsforge-llvm-lib.exe",
+                Self::Clang => "xforge-clang.exe",
+                Self::ClangXx => "xforge-clang++.exe",
+                Self::ClangCl => "xforge-clang-cl.exe",
+                Self::LldLink => "xforge-lld-link.exe",
+                Self::LlvmLib => "xforge-llvm-lib.exe",
             }
         } else {
             match self {
-                Self::Clang => "rsforge-clang",
-                Self::ClangXx => "rsforge-clang++",
-                Self::ClangCl => "rsforge-clang-cl",
-                Self::LldLink => "rsforge-lld-link",
-                Self::LlvmLib => "rsforge-llvm-lib",
+                Self::Clang => "xforge-clang",
+                Self::ClangXx => "xforge-clang++",
+                Self::ClangCl => "xforge-clang-cl",
+                Self::LldLink => "xforge-lld-link",
+                Self::LlvmLib => "xforge-llvm-lib",
             }
         }
     }
 }
 
-/// Checks `argv[0]` to see if `rsforge` was invoked as a multicall toolchain proxy.
+/// Checks `argv[0]` to see if `xforge` was invoked as a multicall toolchain proxy.
 pub fn detect_role() -> Option<ProxyRole> {
     let arg0 = env::args_os().next()?;
     let stem = Path::new(&arg0).file_stem()?.to_str()?;
     match stem {
-        "rsforge-clang" => Some(ProxyRole::Clang),
-        "rsforge-clang++" => Some(ProxyRole::ClangXx),
-        "rsforge-clang-cl" => Some(ProxyRole::ClangCl),
-        "rsforge-lld-link" => Some(ProxyRole::LldLink),
-        "rsforge-llvm-lib" => Some(ProxyRole::LlvmLib),
+        "xforge-clang" => Some(ProxyRole::Clang),
+        "xforge-clang++" => Some(ProxyRole::ClangXx),
+        "xforge-clang-cl" => Some(ProxyRole::ClangCl),
+        "xforge-lld-link" => Some(ProxyRole::LldLink),
+        "xforge-llvm-lib" => Some(ProxyRole::LlvmLib),
         _ => None,
     }
 }
@@ -83,14 +83,14 @@ fn run_llvm_clang(cpp: bool) -> ExitCode {
     let clang = match env::var_os(env_key) {
         Some(v) => PathBuf::from(v),
         None => {
-            eprintln!("[rsforge-proxy] missing {env_key}");
+            eprintln!("[xforge-proxy] missing {env_key}");
             return ExitCode::FAILURE;
         }
     };
     let target = match env::var(ENV_PROXY_TARGET) {
         Ok(v) => v,
         Err(_) => {
-            eprintln!("[rsforge-proxy] missing {ENV_PROXY_TARGET}");
+            eprintln!("[xforge-proxy] missing {ENV_PROXY_TARGET}");
             return ExitCode::FAILURE;
         }
     };
@@ -108,21 +108,21 @@ fn run_msvc_clang_cl() -> ExitCode {
     let clang_cl = match env::var_os(ENV_MSVC_CLANG_CL) {
         Some(v) => PathBuf::from(v),
         None => {
-            eprintln!("[rsforge-proxy] missing {ENV_MSVC_CLANG_CL}");
+            eprintln!("[xforge-proxy] missing {ENV_MSVC_CLANG_CL}");
             return ExitCode::FAILURE;
         }
     };
     let target = match env::var(ENV_PROXY_TARGET) {
         Ok(v) => v,
         Err(_) => {
-            eprintln!("[rsforge-proxy] missing {ENV_PROXY_TARGET}");
+            eprintln!("[xforge-proxy] missing {ENV_PROXY_TARGET}");
             return ExitCode::FAILURE;
         }
     };
     let sdk = match env::var_os(ENV_MSVC_SDK_DIR) {
         Some(v) => PathBuf::from(v),
         None => {
-            eprintln!("[rsforge-proxy] missing {ENV_MSVC_SDK_DIR}");
+            eprintln!("[xforge-proxy] missing {ENV_MSVC_SDK_DIR}");
             return ExitCode::FAILURE;
         }
     };
@@ -151,14 +151,14 @@ fn run_msvc_lld_link() -> ExitCode {
     let lld_link = match env::var_os(ENV_MSVC_LLD_LINK) {
         Some(v) => PathBuf::from(v),
         None => {
-            eprintln!("[rsforge-proxy] missing {ENV_MSVC_LLD_LINK}");
+            eprintln!("[xforge-proxy] missing {ENV_MSVC_LLD_LINK}");
             return ExitCode::FAILURE;
         }
     };
     let sdk = match env::var_os(ENV_MSVC_SDK_DIR) {
         Some(v) => PathBuf::from(v),
         None => {
-            eprintln!("[rsforge-proxy] missing {ENV_MSVC_SDK_DIR}");
+            eprintln!("[xforge-proxy] missing {ENV_MSVC_SDK_DIR}");
             return ExitCode::FAILURE;
         }
     };
@@ -182,7 +182,7 @@ fn run_msvc_llvm_lib() -> ExitCode {
     let llvm_lib = match env::var_os(ENV_MSVC_LLVM_LIB) {
         Some(v) => PathBuf::from(v),
         None => {
-            eprintln!("[rsforge-proxy] missing {ENV_MSVC_LLVM_LIB}");
+            eprintln!("[xforge-proxy] missing {ENV_MSVC_LLVM_LIB}");
             return ExitCode::FAILURE;
         }
     };
@@ -198,7 +198,7 @@ fn exec_status(cmd: &mut Command, bin: &Path) -> ExitCode {
             None => ExitCode::FAILURE,
         },
         Err(err) => {
-            eprintln!("[rsforge-proxy] failed to exec `{}`: {err}", bin.display());
+            eprintln!("[xforge-proxy] failed to exec `{}`: {err}", bin.display());
             ExitCode::FAILURE
         }
     }
@@ -207,7 +207,7 @@ fn exec_status(cmd: &mut Command, bin: &Path) -> ExitCode {
 /// Materializes multicall proxy links for sysroot-backed LLVM `clang` / `clang++`.
 pub fn ensure_llvm_proxy_links(dir: &Path) -> Result<(PathBuf, PathBuf), String> {
     let self_exe = env::current_exe()
-        .map_err(|e| format!("failed to resolve current rsforge executable: {e}"))?;
+        .map_err(|e| format!("failed to resolve current xforge executable: {e}"))?;
     fs::create_dir_all(dir)
         .map_err(|e| format!("failed to create proxy dir {}: {e}", dir.display()))?;
 
@@ -219,7 +219,7 @@ pub fn ensure_llvm_proxy_links(dir: &Path) -> Result<(PathBuf, PathBuf), String>
 /// Materializes multicall proxy links for Windows MSVC targets (`clang-cl`, `lld-link`, `llvm-lib`).
 pub fn ensure_msvc_proxy_links(dir: &Path) -> Result<(PathBuf, PathBuf, PathBuf), String> {
     let self_exe = env::current_exe()
-        .map_err(|e| format!("failed to resolve current rsforge executable: {e}"))?;
+        .map_err(|e| format!("failed to resolve current xforge executable: {e}"))?;
     fs::create_dir_all(dir)
         .map_err(|e| format!("failed to create proxy dir {}: {e}", dir.display()))?;
 

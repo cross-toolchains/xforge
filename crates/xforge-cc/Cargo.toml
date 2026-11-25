@@ -1,18 +1,13 @@
 [package]
-name = "rsforge"
+name = "xforge-cc"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
-description.workspace = true
+description = "Cross-platform toolchain discovery, compiler detection, and CAS-cached C/C++ builder for xforge."
 license.workspace = true
 repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
-[[bin]]
-name = "rsforge"
-path = "src/main.rs"
-
 [dependencies]
-rsforge-cache.workspace = true
-rsforge-cc.workspace = true
+xforge-cache.workspace = true

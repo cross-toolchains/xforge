@@ -27,7 +27,7 @@ pub(super) fn prepare_windows_msvc(
     // pre-configured vcvars/msvc-wine environment (`VCINSTALLDIR` + `VSINSTALLDIR`),
     // unless the user explicitly pinned `--msvc-sdk`.
     if opts.msvc_sdk.is_none()
-        && env::var_os("RSFORGE_MSVC_SDK").is_none()
+        && env::var_os("XFORGE_MSVC_SDK").is_none()
         && (has_vcvars_env() || (cfg!(target_os = "windows") && has_host_visual_studio()))
     {
         return Ok(ToolchainEnv {
@@ -144,7 +144,7 @@ fn resolve_msvc_sdk(opts: &ToolchainOptions) -> Result<PathBuf, String> {
             path.display()
         ));
     }
-    if let Ok(val) = env::var("RSFORGE_MSVC_SDK") {
+    if let Ok(val) = env::var("XFORGE_MSVC_SDK") {
         let p = PathBuf::from(&val);
         if p.join("crt").is_dir() && p.join("sdk").is_dir() {
             return Ok(p);
@@ -157,20 +157,23 @@ fn resolve_msvc_sdk(opts: &ToolchainOptions) -> Result<PathBuf, String> {
 
     let accepted = opts.accept_ms_license
         || matches!(
-            env::var("RSFORGE_ACCEPT_MS_LICENSE").as_deref(),
+            env::var("XFORGE_ACCEPT_MS_LICENSE").as_deref(),
             Ok("1") | Ok("true") | Ok("yes")
         );
     if !accepted {
         return Err(format!(
-            "MSVC SDK not found at {}. Re-run with `--accept-ms-license` (or set RSFORGE_ACCEPT_MS_LICENSE=1) to automatically fetch CRT + Windows SDK from Microsoft, or pass `--msvc-sdk <PATH>`.",
+            "MSVC SDK not found at {}. Re-run with `--accept-ms-license` (or set XFORGE_ACCEPT_MS_LICENSE=1) to automatically fetch CRT + Windows SDK from Microsoft, or pass `--msvc-sdk <PATH>`.",
             default_dir.display()
         ));
     }
 
     let xwin = ensure_xwin_tool()?;
-    let xwin_cache = cache_root().join("xwin-cache");
+    let xwin_cache = cache_root()
+        .parent()
+        .map(|p| p.join("xwin"))
+        .unwrap_or_else(|| cache_root().join("xwin"));
     eprintln!(
-        "[rsforge] fetching MSVC CRT & Windows SDK into {} via xwin...",
+        "[xforge] fetching MSVC CRT & Windows SDK into {} via xwin...",
         default_dir.display()
     );
     let status = Command::new(&xwin)
@@ -216,7 +219,7 @@ fn ensure_xwin_tool() -> Result<PathBuf, String> {
         .unwrap_or_else(|| PathBuf::from("cargo"));
 
     eprintln!(
-        "[rsforge] bootstrapping private xwin tool into {}...",
+        "[xforge] bootstrapping private xwin tool into {}...",
         tools_root.display()
     );
     let status = Command::new(&cargo)
@@ -225,7 +228,7 @@ fn ensure_xwin_tool() -> Result<PathBuf, String> {
         .status()
         .map_err(|e| format!("failed to bootstrap xwin via cargo: {e}"))?;
     if !status.success() || !cached_bin.is_file() {
-        return Err("failed to install xwin into rsforge cache".to_string());
+        return Err("failed to install xwin into xforge cache".to_string());
     }
     Ok(cached_bin)
 }

@@ -1,38 +1,34 @@
-//! `rsforge` CLI entry point.
+//! `xforge` CLI dispatcher.
 //!
 //! Operates in two modes:
-//! - **Multicall proxy mode**: when invoked via a symlink/copy such as `rsforge-cc` or
-//!   `rsforge-clang-cl`, immediately forwards the compilation/linking invocation to the
+//! - **Multicall proxy mode**: when invoked via a symlink/copy such as `xforge-clang` or
+//!   `xforge-clang-cl`, immediately forwards the compilation/linking invocation to the
 //!   configured cross-toolchain backend.
-//! - **Build orchestrator mode**: parses CLI flags and dispatches to either a project's
-//!   two-phase `forge.rs` build runner or directly to `CargoStep`.
-
-mod dag;
-mod runner;
-mod watch;
+//! - **Build orchestrator mode**: parses CLI flags and dispatches to the enabled language
+//!   backends (`rust`, `cpp`, `go`).
 
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use rsforge_cc::{CLibRequest, TargetSpec, ToolchainOptions, build_c_library, proxy};
-use runner::{BuildRequest, run_build};
+use xforge_cc::{TargetSpec, ToolchainOptions, proxy};
 
 fn print_usage() {
     eprintln!(
-        "rsforge {}\n\n\
+        "xforge {}\n\n\
          Usage:\n  \
-           rsforge build [OPTIONS] [-- <CARGO_ARGS>...]\n\n\
+           xforge build [OPTIONS] [-- <CARGO_ARGS>...]\n  \
+           xforge c-lib [OPTIONS]\n\n\
          Options:\n  \
            -t, --target <TRIPLE>     Target triple (repeatable; supports glibc suffix e.g. x86_64-unknown-linux-gnu.2.17)\n  \
            -C, --dir <PATH>          Project directory (default: current directory)\n  \
-           --apple-sdk <PATH>        Custom macOS/iOS SDK path (or RSFORGE_APPLE_SDK)\n  \
+           --apple-sdk <PATH>        Custom macOS/iOS SDK path (or XFORGE_APPLE_SDK)\n  \
            --accept-apple-license    Accept Apple license to auto-fetch macOS SDK via xmac\n  \
-           --msvc-sdk <PATH>         xwin-style MSVC CRT + Windows SDK path (or RSFORGE_MSVC_SDK)\n  \
+           --msvc-sdk <PATH>         xwin-style MSVC CRT + Windows SDK path (or XFORGE_MSVC_SDK)\n  \
            --accept-ms-license       Accept Microsoft license to auto-fetch MSVC SDK via xwin\n  \
            --android-ndk <PATH>      Android NDK root path (or ANDROID_NDK_HOME)\n  \
            --accept-android-license  Accept Android SDK license to auto-fetch sysroot via xdroid\n  \
-           --sysroot <PATH>          Generic sysroot override (or RSFORGE_SYSROOT)\n  \
+           --sysroot <PATH>          Generic sysroot override (or XFORGE_SYSROOT)\n  \
            --no-script               Bypass forge.rs and run CargoStep directly\n  \
            -w, --watch               Watch project files and rebuild incrementally on changes\n  \
            --release                 Build artifacts in release mode\n  \
@@ -41,7 +37,8 @@ fn print_usage() {
     );
 }
 
-fn main() -> ExitCode {
+/// Runs the `xforge` CLI using `std::env::args()`.
+pub fn run() -> ExitCode {
     if let Some(role) = proxy::detect_role() {
         return proxy::run_proxy(role);
     }
@@ -52,25 +49,28 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     };
 
-    if subcmd == "-h" || subcmd == "--help" {
-        print_usage();
-        return ExitCode::SUCCESS;
+    match subcmd.as_str() {
+        "-h" | "--help" => {
+            print_usage();
+            ExitCode::SUCCESS
+        }
+        "-V" | "--version" => {
+            println!("xforge {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
+        "c-lib" => run_c_lib_subcmd(args),
+        "build" => run_build_subcmd(args),
+        other => {
+            eprintln!("[xforge] unknown subcommand: `{other}`");
+            print_usage();
+            ExitCode::FAILURE
+        }
     }
+}
 
-    if subcmd == "-V" || subcmd == "--version" {
-        println!("rsforge {}", env!("CARGO_PKG_VERSION"));
-        return ExitCode::SUCCESS;
-    }
-
-    if subcmd == "c-lib" {
-        return run_c_lib_subcmd(args);
-    }
-
-    if subcmd != "build" {
-        eprintln!("[rsforge] unknown subcommand: `{subcmd}`");
-        print_usage();
-        return ExitCode::FAILURE;
-    }
+#[cfg(feature = "rust")]
+fn run_build_subcmd(mut args: impl Iterator<Item = String>) -> ExitCode {
+    use xforge_rs::{BuildRequest, run_build, watch_loop};
 
     let mut project_dir = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut targets = Vec::new();
@@ -100,42 +100,42 @@ fn main() -> ExitCode {
             "--accept-android-license" => accept_android_license = true,
             "-t" | "--target" => {
                 let Some(val) = args.next() else {
-                    eprintln!("[rsforge] missing value for {arg}");
+                    eprintln!("[xforge] missing value for {arg}");
                     return ExitCode::FAILURE;
                 };
                 targets.push(TargetSpec::parse(&val));
             }
             "-C" | "--dir" => {
                 let Some(val) = args.next() else {
-                    eprintln!("[rsforge] missing value for {arg}");
+                    eprintln!("[xforge] missing value for {arg}");
                     return ExitCode::FAILURE;
                 };
                 project_dir = PathBuf::from(val);
             }
             "--apple-sdk" => {
                 let Some(val) = args.next() else {
-                    eprintln!("[rsforge] missing value for {arg}");
+                    eprintln!("[xforge] missing value for {arg}");
                     return ExitCode::FAILURE;
                 };
                 apple_sdk = Some(PathBuf::from(val));
             }
             "--msvc-sdk" => {
                 let Some(val) = args.next() else {
-                    eprintln!("[rsforge] missing value for {arg}");
+                    eprintln!("[xforge] missing value for {arg}");
                     return ExitCode::FAILURE;
                 };
                 msvc_sdk = Some(PathBuf::from(val));
             }
             "--android-ndk" => {
                 let Some(val) = args.next() else {
-                    eprintln!("[rsforge] missing value for {arg}");
+                    eprintln!("[xforge] missing value for {arg}");
                     return ExitCode::FAILURE;
                 };
                 android_ndk = Some(PathBuf::from(val));
             }
             "--sysroot" => {
                 let Some(val) = args.next() else {
-                    eprintln!("[rsforge] missing value for {arg}");
+                    eprintln!("[xforge] missing value for {arg}");
                     return ExitCode::FAILURE;
                 };
                 sysroot = Some(PathBuf::from(val));
@@ -169,7 +169,7 @@ fn main() -> ExitCode {
 
     let result = if watch_mode {
         let dir = req.project_dir.clone();
-        watch::watch_loop(&dir, || run_build(&req))
+        watch_loop(&dir, || run_build(&req))
     } else {
         run_build(&req)
     };
@@ -177,16 +177,25 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("[rsforge] error: {err}");
+            eprintln!("[xforge] error: {err}");
             ExitCode::FAILURE
         }
     }
 }
 
+#[cfg(not(feature = "rust"))]
+fn run_build_subcmd(_args: impl Iterator<Item = String>) -> ExitCode {
+    eprintln!("[xforge] error: Rust backend is not enabled (rebuild with `--features rust`)");
+    ExitCode::FAILURE
+}
+
+#[cfg(feature = "cpp")]
 fn run_c_lib_subcmd(mut args: impl Iterator<Item = String>) -> ExitCode {
+    use xforge_cpp::{CLibRequest, build_c_library};
+
     let mut name = String::new();
     let mut project_dir = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let mut out_dir = PathBuf::from("target/rsforge-cache/gen/clib");
+    let mut out_dir = PathBuf::from("target/xforge-cache/gen/clib");
     let mut target_raw: Option<String> = None;
     let mut cpp = false;
     let mut sources = Vec::new();
@@ -230,14 +239,14 @@ fn run_c_lib_subcmd(mut args: impl Iterator<Item = String>) -> ExitCode {
                 }
             }
             other => {
-                eprintln!("[rsforge:c-lib] unknown arg: `{other}`");
+                eprintln!("[xforge:c-lib] unknown arg: `{other}`");
                 return ExitCode::FAILURE;
             }
         }
     }
 
     if name.is_empty() {
-        eprintln!("[rsforge:c-lib] missing --name");
+        eprintln!("[xforge:c-lib] missing --name");
         return ExitCode::FAILURE;
     }
 
@@ -266,19 +275,25 @@ fn run_c_lib_subcmd(mut args: impl Iterator<Item = String>) -> ExitCode {
     match build_c_library(&req) {
         Ok(out) => {
             eprintln!(
-                "[rsforge:c-lib] archive: {} ({} compiled, {} cached)",
+                "[xforge:c-lib] archive: {} ({} compiled, {} cached)",
                 out.archive_path.display(),
                 out.compiled_count,
                 out.cached_count
             );
             if let Some(compdb) = out.compile_commands_path {
-                eprintln!("[rsforge:c-lib] compile_commands.json: {}", compdb.display());
+                eprintln!("[xforge:c-lib] compile_commands.json: {}", compdb.display());
             }
             ExitCode::SUCCESS
         }
         Err(err) => {
-            eprintln!("[rsforge:c-lib] error: {err}");
+            eprintln!("[xforge:c-lib] error: {err}");
             ExitCode::FAILURE
         }
     }
+}
+
+#[cfg(not(feature = "cpp"))]
+fn run_c_lib_subcmd(_args: impl Iterator<Item = String>) -> ExitCode {
+    eprintln!("[xforge] error: C/C++ backend is not enabled (rebuild with `--features cpp`)");
+    ExitCode::FAILURE
 }

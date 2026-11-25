@@ -1,7 +1,7 @@
-//! Lightweight cross-platform file watcher powering `rsforge build --watch`.
+//! Lightweight cross-platform file watcher powering `xforge build --watch`.
 //!
 //! Uses a pure-`std` metadata snapshot (`size` + `mtime`) with directory pruning
-//! (`.git`, `target`, `.rsforge-cache`) so `--watch` works identically across
+//! (`.git`, `target`, `.xforge-cache`) so `--watch` works identically across
 //! macOS, Linux, and Windows with zero external crate dependencies.
 
 use std::collections::BTreeMap;
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-const IGNORED_DIRS: &[&str] = &[".git", "target", ".rsforge-cache", "node_modules"];
+const IGNORED_DIRS: &[&str] = &[".git", "target", ".xforge-cache", "node_modules"];
 const POLL_INTERVAL: Duration = Duration::from_millis(350);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,10 +58,10 @@ where
 {
     let mut prev = TreeSnapshot::capture(project_dir);
     if let Err(err) = on_trigger() {
-        eprintln!("[rsforge:watch] build failed: {err}");
+        eprintln!("[xforge:watch] build failed: {err}");
     }
     eprintln!(
-        "\n[rsforge:watch] watching {} ({} files)... press Ctrl-C to stop",
+        "\n[xforge:watch] watching {} ({} files)... press Ctrl-C to stop",
         project_dir.display(),
         prev.files.len()
     );
@@ -84,12 +84,12 @@ where
         } else {
             format!("{} (+{} more)", changed[0].display(), changed.len() - 1)
         };
-        eprintln!("\n[rsforge:watch] change detected: {summary}");
+        eprintln!("\n[xforge:watch] change detected: {summary}");
 
         if let Err(err) = on_trigger() {
-            eprintln!("[rsforge:watch] build failed: {err}");
+            eprintln!("[xforge:watch] build failed: {err}");
         }
-        eprintln!("[rsforge:watch] waiting for changes...");
+        eprintln!("[xforge:watch] waiting for changes...");
     }
 }
 
@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn detects_added_modified_and_removed_files_while_ignoring_target() {
-        let tmp = std::env::temp_dir().join("rsforge_watch_test");
+        let tmp = std::env::temp_dir().join("xforge_watch_test");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("src")).unwrap();
         fs::create_dir_all(tmp.join("target")).unwrap();

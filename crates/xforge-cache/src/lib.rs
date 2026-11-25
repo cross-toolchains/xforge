@@ -1,4 +1,4 @@
-//! Content-addressed caching and dependency file parsing for `rsforge`.
+//! Content-addressed caching and dependency file parsing for `xforge`.
 //!
 //! Zero external crate dependencies (`std`-only).
 

@@ -7,7 +7,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rsforge_cc::{TargetSpec, ToolchainOptions, prepare_toolchain};
+use xforge_cc::{TargetSpec, ToolchainOptions, prepare_toolchain};
 use crate::dag::run_forge_script;
 
 pub struct BuildRequest {
@@ -26,13 +26,13 @@ pub fn run_build(req: &BuildRequest) -> Result<(), String> {
     // If `<project_dir>/forge.rs` exists and we are not already inside a script-invoked CargoStep,
     // compile (cached) and execute the two-phase Configure -> Make Build Runner.
     if !req.no_script && req.project_dir.join("forge.rs").is_file() {
-        let rsforge_bin = env::current_exe()
-            .map_err(|e| format!("failed to resolve rsforge binary path: {e}"))?;
+        let xforge_bin = env::current_exe()
+            .map_err(|e| format!("failed to resolve xforge binary path: {e}"))?;
         let raw_targets: Vec<String> = req.targets.iter().map(|t| t.to_string()).collect();
         return run_forge_script(
             &req.project_dir,
             &rustc,
-            &rsforge_bin,
+            &xforge_bin,
             &raw_targets,
             req.release,
         );
@@ -45,9 +45,9 @@ pub fn run_build(req: &BuildRequest) -> Result<(), String> {
     };
 
     for target in &targets {
-        eprintln!("\n[rsforge] === target: {target} ===");
+        eprintln!("\n[xforge] === target: {target} ===");
         let tc = prepare_toolchain(target, &req.toolchain_opts)?;
-        eprintln!("[rsforge] toolchain: {}", tc.summary);
+        eprintln!("[xforge] toolchain: {}", tc.summary);
 
         let mut cmd = Command::new(&cargo);
         cmd.current_dir(&req.project_dir)
@@ -74,7 +74,7 @@ pub fn run_build(req: &BuildRequest) -> Result<(), String> {
                 status.code()
             ));
         }
-        eprintln!("[rsforge] ok: {target}");
+        eprintln!("[xforge] ok: {target}");
     }
 
     Ok(())

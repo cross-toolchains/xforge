@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 364" width="100%" role="img" aria-label="rsforge architecture diagram (light)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 364" width="100%" role="img" aria-label="xforge architecture diagram (light)">
   <style>
     text {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
@@ -137,7 +137,7 @@
   <!-- Stage 4 Nodes -->
   <rect x="725" y="198" width="175" height="52" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" />
   <text x="739" y="220" font-size="12" font-weight="600" fill="#0f172a">Artifacts</text>
-  <text x="739" y="238" font-size="11" class="mono" fill="#64748b">rsforge-out/</text>
+  <text x="739" y="238" font-size="11" class="mono" fill="#64748b">xforge-out/</text>
 
   <rect x="725" y="276" width="175" height="46" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" />
   <text x="739" y="296" font-size="12" font-weight="600" fill="#0f172a">IDE Metadata</text>

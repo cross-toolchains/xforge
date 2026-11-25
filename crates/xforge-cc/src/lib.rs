@@ -1,5 +1,5 @@
 //! Cross-platform toolchain discovery, compiler family detection, multicall
-//! proxying, and CAS-cached C/C++ library compilation for `rsforge`.
+//! proxying, and CAS-cached C/C++ library compilation for `xforge`.
 
 pub mod compile;
 pub mod compiler;

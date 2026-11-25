@@ -1,21 +1,29 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/rsforge",
-    "crates/rsforge-cache",
-    "crates/rsforge-cc",
+    "crates/xforge",
+    "crates/xforge-cache",
+    "crates/xforge-cc",
+    "crates/xforge-cli",
+    "crates/xforge-cpp",
+    "crates/xforge-go",
+    "crates/xforge-rs",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-authors = ["The Rsforge Project Developers and Contributors"]
-description = "A deterministic, programmable build system and hermetic cross-compilation toolchain for Rust."
+authors = ["The Xforge Project Developers and Contributors"]
+description = "A deterministic, programmable build system and hermetic cross-compilation engine."
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/cross-toolchains/rsforge"
-keywords = ["build-system", "cross-compile", "toolchain", "cargo", "linker"]
+repository = "https://github.com/cross-toolchains/xforge"
+keywords = ["cross", "compilation", "toolchain", "build", "linker"]
 categories = ["development-tools::build-utils", "development-tools", "command-line-utilities"]
 
 [workspace.dependencies]
-rsforge-cache = { path = "crates/rsforge-cache", version = "0.1.0" }
-rsforge-cc = { path = "crates/rsforge-cc", version = "0.1.0" }
+xforge-cache = { path = "crates/xforge-cache", version = "0.1.0" }
+xforge-cc = { path = "crates/xforge-cc", version = "0.1.0" }
+xforge-cli = { path = "crates/xforge-cli", version = "0.1.0" }
+xforge-cpp = { path = "crates/xforge-cpp", version = "0.1.0" }
+xforge-go = { path = "crates/xforge-go", version = "0.1.0" }
+xforge-rs = { path = "crates/xforge-rs", version = "0.1.0" }

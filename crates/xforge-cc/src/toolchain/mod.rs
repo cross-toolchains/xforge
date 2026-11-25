@@ -34,13 +34,13 @@ pub struct ToolchainOptions {
 }
 
 pub fn cache_root() -> PathBuf {
-    if let Ok(dir) = env::var("RSFORGE_CACHE_DIR") {
+    if let Ok(dir) = env::var("XFORGE_CACHE_DIR") {
         return PathBuf::from(dir);
     }
     let home = env::var("HOME")
         .or_else(|_| env::var("USERPROFILE"))
         .unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(home).join(".cache").join("rsforge")
+    PathBuf::from(home).join(".cache").join("xforge")
 }
 
 pub fn prepare_toolchain(target: &TargetSpec, opts: &ToolchainOptions) -> Result<ToolchainEnv, String> {
@@ -117,7 +117,7 @@ pub(super) fn download_and_extract(
     dest_dir: &Path,
     ext: &str,
 ) -> Result<(), String> {
-    eprintln!("[rsforge] downloading {url}");
+    eprintln!("[xforge] downloading {url}");
     let status = Command::new("curl")
         .args(["-fL", "--retry", "3", "-o"])
         .arg(archive_path)
@@ -128,7 +128,7 @@ pub(super) fn download_and_extract(
         return Err(format!("failed to download toolchain from {url}"));
     }
 
-    eprintln!("[rsforge] extracting into {}", dest_dir.display());
+    eprintln!("[xforge] extracting into {}", dest_dir.display());
     let tar_flag = match ext {
         "tar.xz" => "-xJf",
         "tar.gz" => "-xzf",

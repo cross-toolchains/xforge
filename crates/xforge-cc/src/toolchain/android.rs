@@ -98,7 +98,7 @@ fn resolve_xdroid_sysroot(opts: &ToolchainOptions) -> Result<PathBuf, String> {
 
     let accepted = opts.accept_android_license
         || matches!(
-            env::var("RSFORGE_ACCEPT_ANDROID_LICENSE").as_deref(),
+            env::var("XFORGE_ACCEPT_ANDROID_LICENSE").as_deref(),
             Ok("1") | Ok("true") | Ok("yes")
         );
     if !accepted {
@@ -110,13 +110,13 @@ fn resolve_xdroid_sysroot(opts: &ToolchainOptions) -> Result<PathBuf, String> {
 
     let Some(xdroid) = find_in_path_or_tools("xdroid") else {
         return Err(
-            "xdroid not found in PATH or ~/.cache/rsforge/tools/bin; install xdroid or pass --android-ndk <PATH>"
+            "xdroid not found in PATH or ~/.cache/xforge/tools/bin; install xdroid or pass --android-ndk <PATH>"
                 .to_string(),
         );
     };
 
     eprintln!(
-        "[rsforge] fetching Android NDK sysroot into {} via xdroid...",
+        "[xforge] fetching Android NDK sysroot into {} via xdroid...",
         default_dir.display()
     );
     let status = Command::new(&xdroid)

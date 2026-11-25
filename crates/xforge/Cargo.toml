@@ -1,0 +1,28 @@
+[package]
+name = "xforge"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[[bin]]
+name = "xforge"
+path = "src/main.rs"
+
+[features]
+default = ["rust", "cpp"]
+rust = ["dep:xforge-rs", "xforge-cli/rust"]
+cpp = ["dep:xforge-cpp", "xforge-cli/cpp"]
+go = ["dep:xforge-go", "xforge-cli/go"]
+
+[dependencies]
+xforge-cache.workspace = true
+xforge-cc.workspace = true
+xforge-cli = { workspace = true, default-features = false }
+xforge-rs = { workspace = true, optional = true }
+xforge-cpp = { workspace = true, optional = true }
+xforge-go = { workspace = true, optional = true }

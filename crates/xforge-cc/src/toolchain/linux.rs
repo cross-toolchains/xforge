@@ -18,7 +18,7 @@ pub(super) fn prepare_linux(target: &TargetSpec, opts: &ToolchainOptions) -> Res
     if let Some(sysroot) = opts
         .sysroot
         .clone()
-        .or_else(|| env::var_os("RSFORGE_SYSROOT").map(PathBuf::from))
+        .or_else(|| env::var_os("XFORGE_SYSROOT").map(PathBuf::from))
     {
         return prepare_linux_with_sysroot(target, &sysroot, opts);
     }

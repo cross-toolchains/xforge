@@ -1,7 +1,7 @@
 //! Content-Addressed Store (CAS) and pure-`std` SHA-256 implementation.
 //!
 //! Provides deterministic, cross-version-stable hashing for `forge.rs` runners and
-//! build steps, along with a local manifest/blob store under `.rsforge-cache/cas/`.
+//! build steps, along with a local manifest/blob store under `.xforge-cache/cas/`.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn cas_records_and_invalidates_on_depfile_change() {
-        let tmp = std::env::temp_dir().join("rsforge_cas_test");
+        let tmp = std::env::temp_dir().join("xforge_cas_test");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
 

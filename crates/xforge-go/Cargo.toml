@@ -1,12 +1,13 @@
 [package]
-name = "rsforge-cache"
+name = "xforge-go"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
-description = "Pure-std SHA-256 content-addressed store (CAS) and Makefile depfile parser for rsforge."
+description = "Go/CGO cross-compilation backend for xforge."
 license.workspace = true
 repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+xforge-cc.workspace = true
