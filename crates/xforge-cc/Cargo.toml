@@ -10,4 +10,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+xcompiler.workspace = true
 xforge-cache.workspace = true
+xsysroot.workspace = true
+xtarget.workspace = true

@@ -21,9 +21,12 @@ keywords = ["cross", "compilation", "toolchain", "build", "linker"]
 categories = ["development-tools::build-utils", "development-tools", "command-line-utilities"]
 
 [workspace.dependencies]
+xcompiler = { git = "https://github.com/cross-toolchains/xcompiler", default-features = false }
 xforge-cache = { path = "crates/xforge-cache", version = "0.1.0" }
 xforge-cc = { path = "crates/xforge-cc", version = "0.1.0" }
 xforge-cli = { path = "crates/xforge-cli", version = "0.1.0" }
 xforge-cpp = { path = "crates/xforge-cpp", version = "0.1.0" }
 xforge-go = { path = "crates/xforge-go", version = "0.1.0" }
 xforge-rs = { path = "crates/xforge-rs", version = "0.1.0" }
+xsysroot = { git = "https://github.com/cross-toolchains/xsysroot", default-features = false }
+xtarget = { git = "https://github.com/cross-toolchains/xtarget", default-features = false }

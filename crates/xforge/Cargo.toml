@@ -14,7 +14,7 @@ name = "xforge"
 path = "src/main.rs"
 
 [features]
-default = ["rust", "cpp"]
+default = ["rust", "cpp", "go"]
 rust = ["dep:xforge-rs", "xforge-cli/rust"]
 cpp = ["dep:xforge-cpp", "xforge-cli/cpp"]
 go = ["dep:xforge-go", "xforge-cli/go"]

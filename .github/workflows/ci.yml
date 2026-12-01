@@ -1,0 +1,163 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check & Unit Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo fmt --all -- --check
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run unit tests
+        run: cargo test --workspace
+
+  cross-matrix:
+    name: Cross-Build Matrix (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu,x86_64-pc-windows-gnullvm
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install ninja (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Install ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+      - name: Install ninja (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ninja -y
+
+      - name: Build xforge binary
+        run: cargo build --release --bin xforge
+
+      - name: Cross-build CMake C/C++ project (Linux glibc, Linux musl, Windows gnullvm, Windows MinGW GCC, macOS)
+        shell: bash
+        run: |
+          set -euo pipefail
+          XFORGE="$(pwd)/target/release/xforge"
+          WORK="$(mktemp -d)"
+
+          cat > "$WORK/CMakeLists.txt" <<'EOF'
+          cmake_minimum_required(VERSION 3.16)
+          project(hello_cmake C)
+          add_executable(hello main.c)
+          EOF
+
+          cat > "$WORK/main.c" <<'EOF'
+          #include <stdio.h>
+          int main(void) { puts("hello from xforge cmake"); return 0; }
+          EOF
+
+          "$XFORGE" cmake -C "$WORK" -G Ninja --release \
+            -t x86_64-unknown-linux-gnu.2.31 \
+            -t aarch64-unknown-linux-musl \
+            -t x86_64-pc-windows-gnullvm \
+            -t aarch64-apple-darwin --accept-apple-license
+
+          "$XFORGE" cmake -C "$WORK" -G Ninja --release \
+            --backend gcc -t x86_64-pc-windows-gnu
+
+          test -s "$WORK/build/xforge/x86_64-unknown-linux-gnu.2.31/hello"
+          test -s "$WORK/build/xforge/aarch64-unknown-linux-musl/hello"
+          test -s "$WORK/build/xforge/x86_64-pc-windows-gnullvm/hello.exe"
+          test -s "$WORK/build/xforge/x86_64-pc-windows-gnu/hello.exe"
+          test -s "$WORK/build/xforge/aarch64-apple-darwin/hello"
+
+      - name: Cross-build Rust Cargo project (Linux glibc 2.31 + Windows gnullvm)
+        shell: bash
+        run: |
+          set -euo pipefail
+          XFORGE="$(pwd)/target/release/xforge"
+          WORK="$(mktemp -d)"
+          cargo init --bin --name hello_rs "$WORK"
+
+          "$XFORGE" build -C "$WORK" --no-script --release \
+            -t x86_64-unknown-linux-gnu.2.31 \
+            -t x86_64-pc-windows-gnullvm
+
+          test -s "$WORK/target/x86_64-unknown-linux-gnu/release/hello_rs"
+          test -s "$WORK/target/x86_64-pc-windows-gnullvm/release/hello_rs.exe"
+
+      - name: Cross-build Go + CGO project (Linux glibc 2.31 + Windows gnullvm)
+        shell: bash
+        run: |
+          set -euo pipefail
+          XFORGE="$(pwd)/target/release/xforge"
+          WORK="$(mktemp -d)"
+
+          cat > "$WORK/go.mod" <<'EOF'
+          module example.com/hellocgo
+          go 1.24
+          EOF
+
+          cat > "$WORK/main.go" <<'EOF'
+          package main
+          /*
+          static int add42(int x) { return x + 42; }
+          */
+          import "C"
+          import "fmt"
+          func main() { fmt.Println(int(C.add42(1))) }
+          EOF
+
+          "$XFORGE" go -C "$WORK" \
+            -t x86_64-unknown-linux-gnu.2.31 \
+            -t x86_64-pc-windows-gnullvm \
+            -o "$WORK/out/hellocgo"
+
+          test -s "$WORK/out/x86_64-unknown-linux-gnu.2.31-hellocgo"
+          test -s "$WORK/out/x86_64-pc-windows-gnullvm-hellocgo.exe"
+
+      - name: Verify xforge env & xforge run (generic compiler invocation + Meson/CMake file export)
+        shell: bash
+        run: |
+          set -euo pipefail
+          XFORGE="$(pwd)/target/release/xforge"
+          WORK="$(mktemp -d)"
+
+          "$XFORGE" env -t aarch64-unknown-linux-musl \
+            --cmake-toolchain "$WORK/toolchain.cmake" \
+            --meson-cross-file "$WORK/cross.ini" > "$WORK/env.sh"
+
+          test -s "$WORK/toolchain.cmake"
+          test -s "$WORK/cross.ini"
+          grep -q "CC=" "$WORK/env.sh"
+
+          cat > "$WORK/hi.c" <<'EOF'
+          #include <stdio.h>
+          int main(void) { puts("ok"); return 0; }
+          EOF
+
+          "$XFORGE" run -C "$WORK" -t aarch64-unknown-linux-musl -- sh -c '"$CC" hi.c -o hi_arm64'
+          test -s "$WORK/hi_arm64"

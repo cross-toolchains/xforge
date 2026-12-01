@@ -7,8 +7,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use xforge_cc::{TargetSpec, ToolchainOptions, prepare_toolchain};
 use crate::dag::run_forge_script;
+use xforge_cc::{TargetSpec, ToolchainOptions, prepare_toolchain};
 
 pub struct BuildRequest {
     pub project_dir: PathBuf,
@@ -26,8 +26,8 @@ pub fn run_build(req: &BuildRequest) -> Result<(), String> {
     // If `<project_dir>/forge.rs` exists and we are not already inside a script-invoked CargoStep,
     // compile (cached) and execute the two-phase Configure -> Make Build Runner.
     if !req.no_script && req.project_dir.join("forge.rs").is_file() {
-        let xforge_bin = env::current_exe()
-            .map_err(|e| format!("failed to resolve xforge binary path: {e}"))?;
+        let xforge_bin =
+            env::current_exe().map_err(|e| format!("failed to resolve xforge binary path: {e}"))?;
         let raw_targets: Vec<String> = req.targets.iter().map(|t| t.to_string()).collect();
         return run_forge_script(
             &req.project_dir,

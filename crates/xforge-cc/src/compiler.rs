@@ -58,7 +58,10 @@ pub fn parse_version_banner(banner: &str) -> CompilerFamily {
         CompilerFamily::Clang
     } else if lower.contains("microsoft (r) c/c++") {
         CompilerFamily::Msvc
-    } else if lower.contains("free software foundation") || lower.contains("gcc") || lower.contains("g++") {
+    } else if lower.contains("free software foundation")
+        || lower.contains("gcc")
+        || lower.contains("g++")
+    {
         CompilerFamily::Gnu
     } else {
         CompilerFamily::Unknown
@@ -80,7 +83,9 @@ mod tests {
             CompilerFamily::Clang
         );
         assert_eq!(
-            parse_version_banner("x86_64-unknown-linux-gnu-gcc (GCC) 15.2.0\nCopyright (C) Free Software Foundation"),
+            parse_version_banner(
+                "x86_64-unknown-linux-gnu-gcc (GCC) 15.2.0\nCopyright (C) Free Software Foundation"
+            ),
             CompilerFamily::Gnu
         );
         assert_eq!(

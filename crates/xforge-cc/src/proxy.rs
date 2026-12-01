@@ -79,7 +79,11 @@ pub fn run_proxy(role: ProxyRole) -> ExitCode {
 }
 
 fn run_llvm_clang(cpp: bool) -> ExitCode {
-    let env_key = if cpp { ENV_PROXY_CLANGXX } else { ENV_PROXY_CLANG };
+    let env_key = if cpp {
+        ENV_PROXY_CLANGXX
+    } else {
+        ENV_PROXY_CLANG
+    };
     let clang = match env::var_os(env_key) {
         Some(v) => PathBuf::from(v),
         None => {
@@ -140,7 +144,10 @@ fn run_msvc_clang_cl() -> ExitCode {
 
     let vfs = sdk.join("winsdk_vfs_overlay.yaml");
     if vfs.is_file() {
-        cmd.arg("-Xclang").arg("-ivfsoverlay").arg("-Xclang").arg(vfs);
+        cmd.arg("-Xclang")
+            .arg("-ivfsoverlay")
+            .arg("-Xclang")
+            .arg(vfs);
     }
 
     cmd.args(filter_target_args(env::args_os().skip(1)));
@@ -165,15 +172,18 @@ fn run_msvc_lld_link() -> ExitCode {
     let arch = env::var(ENV_MSVC_ARCH).unwrap_or_else(|_| "x86_64".to_string());
 
     let mut cmd = Command::new(&lld_link);
-    cmd.arg(format!("/libpath:{}", sdk.join("crt/lib").join(&arch).display()))
-        .arg(format!(
-            "/libpath:{}",
-            sdk.join("sdk/lib/ucrt").join(&arch).display()
-        ))
-        .arg(format!(
-            "/libpath:{}",
-            sdk.join("sdk/lib/um").join(&arch).display()
-        ));
+    cmd.arg(format!(
+        "/libpath:{}",
+        sdk.join("crt/lib").join(&arch).display()
+    ))
+    .arg(format!(
+        "/libpath:{}",
+        sdk.join("sdk/lib/ucrt").join(&arch).display()
+    ))
+    .arg(format!(
+        "/libpath:{}",
+        sdk.join("sdk/lib/um").join(&arch).display()
+    ));
     cmd.args(env::args_os().skip(1));
     exec_status(&mut cmd, &lld_link)
 }

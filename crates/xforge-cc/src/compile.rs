@@ -7,9 +7,9 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use xforge_cache::{CasStore, sha256_bytes};
 use crate::target::{TargetEnv, TargetOs, TargetSpec};
 use crate::toolchain::{ToolchainOptions, prepare_toolchain};
+use xforge_cache::{CasStore, sha256_bytes};
 
 /// Configuration for compiling a C/C++ static library.
 #[derive(Debug, Clone)]
@@ -75,7 +75,12 @@ pub fn build_c_library(req: &CLibRequest) -> Result<CLibOutput, String> {
     fs::create_dir_all(&obj_dir)
         .map_err(|e| format!("failed to create {}: {e}", obj_dir.display()))?;
 
-    let cas = CasStore::new(req.project_dir.join("target").join("xforge-cache").join("cas"));
+    let cas = CasStore::new(
+        req.project_dir
+            .join("target")
+            .join("xforge-cache")
+            .join("cas"),
+    );
     let compiled_count = AtomicUsize::new(0);
     let cached_count = AtomicUsize::new(0);
     let errors: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -100,15 +105,8 @@ pub fn build_c_library(req: &CLibRequest) -> Result<CLibOutput, String> {
             let compdb = &compdb;
 
             scope.spawn(move || {
-                let res = compile_one_object(
-                    req,
-                    compiler,
-                    tc_vars,
-                    is_msvc,
-                    &src_abs,
-                    obj_dir,
-                    cas,
-                );
+                let res =
+                    compile_one_object(req, compiler, tc_vars, is_msvc, &src_abs, obj_dir, cas);
                 match res {
                     Ok((obj_path, was_cached, entry)) => {
                         if was_cached {
@@ -289,9 +287,12 @@ fn compile_one_object(
     for (k, v) in tc_vars {
         cmd.env(k, v);
     }
-    let status = cmd
-        .status()
-        .map_err(|e| format!("failed to invoke `{compiler}` on {}: {e}", src_abs.display()))?;
+    let status = cmd.status().map_err(|e| {
+        format!(
+            "failed to invoke `{compiler}` on {}: {e}",
+            src_abs.display()
+        )
+    })?;
     if !status.success() {
         return Err(format!("compilation failed for {}", src_abs.display()));
     }
@@ -341,8 +342,7 @@ fn write_compile_commands(path: &Path, entries: &[CompileCommandEntry]) -> Resul
         }
     }
     json.push_str("]\n");
-    fs::write(path, json)
-        .map_err(|e| format!("failed to write {}: {e}", path.display()))
+    fs::write(path, json).map_err(|e| format!("failed to write {}: {e}", path.display()))
 }
 
 fn json_escape(s: &str) -> String {
@@ -371,7 +371,11 @@ mod tests {
         fs::create_dir_all(tmp.join("include")).unwrap();
         fs::create_dir_all(tmp.join("src")).unwrap();
 
-        fs::write(tmp.join("include/math.h"), "#define SCALE 2\nint mul(int x);\n").unwrap();
+        fs::write(
+            tmp.join("include/math.h"),
+            "#define SCALE 2\nint mul(int x);\n",
+        )
+        .unwrap();
         fs::write(
             tmp.join("src/math.c"),
             "#include \"math.h\"\nint mul(int x) { return x * SCALE; }\n",
@@ -414,7 +418,11 @@ mod tests {
         assert_eq!(r2.cached_count, 1);
 
         // Mutate transitive header -> `.d` depfile invalidates CAS.
-        fs::write(tmp.join("include/math.h"), "#define SCALE 3\nint mul(int x);\n").unwrap();
+        fs::write(
+            tmp.join("include/math.h"),
+            "#define SCALE 3\nint mul(int x);\n",
+        )
+        .unwrap();
         let r3 = build_c_library(&req).unwrap();
         assert_eq!(r3.compiled_count, 1);
         assert_eq!(r3.cached_count, 0);

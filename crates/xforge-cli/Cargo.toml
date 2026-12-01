@@ -10,7 +10,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [features]
-default = ["rust", "cpp"]
+default = ["rust", "cpp", "go"]
 rust = ["dep:xforge-rs"]
 cpp = ["dep:xforge-cpp"]
 go = ["dep:xforge-go"]
