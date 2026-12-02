@@ -51,7 +51,7 @@ jobs:
 
       - name: Install ninja (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libxml2
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Install ninja (macOS)
         if: runner.os == 'macOS'
         run: brew install ninja
