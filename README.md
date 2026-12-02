@@ -16,18 +16,6 @@ Pairs [`xtarget`](https://github.com/cross-toolchains/xtarget), [`xcompiler`](ht
   <img alt="xforge architecture" src="./docs/architecture-light.svg">
 </picture>
 
-## Crates
-
-| Crate | Role | Highlights |
-| :--- | :--- | :--- |
-| `xforge` | Unified CLI + Facade | Single entry point combining all enabled language backends |
-| `xforge-cc` | Toolchain Orchestrator | Resolves `xcompiler` (4-mode LLVM/GCC dispatch) + `xsysroot`, generates `toolchain.cmake` / Meson `cross.ini`, CAS-cached C/C++ builds |
-| `xforge-rs` | Rust Backend | Multi-target `cargo build`, two-phase `forge.rs` DAG runner, `--watch` incremental rebuilds |
-| `xforge-cpp` | C/C++ Backend | Zero-config `xforge cmake` cross-builds and CAS-cached `xforge c-lib` static archives |
-| `xforge-go` | Go / CGO Backend | Automatic `GOOS`, `GOARCH`, `CGO_ENABLED=1`, `CC`/`CXX`/`SDKROOT` wiring for `go build` |
-| `xforge-cache` | Content-Addressed Cache | Pure-`std` SHA-256 CAS store + `.d` depfile invalidation |
-| `xforge-cli` | CLI Dispatcher | Feature-gated subcommands (`build`, `cmake`, `go`, `run`, `env`, `c-lib`) and multicall proxy |
-
 ## 📦 Install
 
 ### From binary
@@ -142,6 +130,6 @@ let tc = prepare_toolchain(&target, &ToolchainOptions::default())?;
 println!("ready: {}", tc.summary);
 ```
 
-## License
+## ⚖️ License
 
-Dual-licensed under `MIT OR Apache-2.0`.
+Dual-licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option.
