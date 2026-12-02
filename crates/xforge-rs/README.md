@@ -2,7 +2,7 @@
 
 Rust build backend for [`xforge`](../../README.md).
 
-- Drives multi-target `cargo build` with isolated per-target toolchain environment variables (`CC_<triple>`, `CXX_<triple>`, `AR_<triple>`, `CARGO_TARGET_<TRIPLE>_LINKER`, `SDKROOT`).
+- Drives multi-target `cargo build` with isolated per-target toolchain environment variables (`CC_<triple>`, `CXX_<triple>`, `AR_<triple>`, `CARGO_TARGET_<TRIPLE>_LINKER`).
 - Compiles and caches two-phase (`Configure` -> `Make`) `forge.rs` DAG build scripts.
 - Provides a pure-`std` incremental file watcher (`--watch`).
 

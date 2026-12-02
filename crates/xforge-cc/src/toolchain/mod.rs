@@ -15,7 +15,9 @@ use crate::target::{TargetEnv, TargetOs, TargetSpec};
 #[derive(Debug, Default, Clone)]
 pub struct ToolchainEnv {
     /// Target-scoped environment variables (`CC_<triple>`, `CXX_<triple>`, `AR_<triple>`,
-    /// `CARGO_TARGET_<TRIPLE>_LINKER`, `SDKROOT`, etc.) safe for `cargo build`.
+    /// `CARGO_TARGET_<TRIPLE>_LINKER`, etc.) safe for `cargo build`.
+    /// Global variables like `CC`/`SDKROOT` are intentionally excluded here so host
+    /// `build.rs` scripts and proc-macros are not polluted (use `generic_vars()` when needed).
     pub vars: BTreeMap<String, String>,
     pub summary: String,
     pub cc: Option<PathBuf>,
@@ -167,9 +169,6 @@ fn build_env(
         format!("CARGO_TARGET_{upper}_LINKER"),
         linker.display().to_string(),
     );
-    if let Some(sdk) = &sdkroot {
-        vars.insert("SDKROOT".to_string(), sdk.display().to_string());
-    }
     ToolchainEnv {
         vars,
         summary,
@@ -795,5 +794,26 @@ mod tests {
         assert_eq!(vars.get("GOARCH").map(String::as_str), Some("arm64"));
         assert_eq!(vars.get("CGO_ENABLED").map(String::as_str), Some("1"));
         assert!(vars.contains_key("CC"));
+    }
+
+    #[test]
+    fn cargo_vars_do_not_leak_global_sdkroot() {
+        let target = TargetSpec::parse("aarch64-apple-ios");
+        let tc = build_env(
+            &target,
+            PathBuf::from("/opt/xios/bin/aarch64-apple-ios-clang"),
+            PathBuf::from("/opt/xios/bin/aarch64-apple-ios-clang++"),
+            Some(PathBuf::from("/opt/xllvm/bin/llvm-ar")),
+            None,
+            PathBuf::from("/opt/xios/bin/aarch64-apple-ios-clang"),
+            Some(PathBuf::from("/opt/xios/iPhoneOS.sdk")),
+            "test-ios".to_string(),
+        );
+
+        assert!(!tc.vars.contains_key("SDKROOT"));
+        assert_eq!(
+            tc.generic_vars(&target).get("SDKROOT").map(String::as_str),
+            Some("/opt/xios/iPhoneOS.sdk")
+        );
     }
 }
