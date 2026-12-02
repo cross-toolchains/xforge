@@ -6,6 +6,10 @@
 
 Pairs [`xtarget`](https://github.com/cross-toolchains/xtarget), [`xcompiler`](https://github.com/cross-toolchains/xcompiler) (`xllvm` + `xgcc`), and [`xsysroot`](https://github.com/cross-toolchains/xsysroot) (`xlinux` / `xmac` / `xios` / `xdroid` / `xohos` / `xwindows`) into one-command cross-compilation across Linux, macOS, and Windows.
 
+[![crates.io](https://img.shields.io/crates/v/xforge.svg)](https://crates.io/crates/xforge)
+[![docs.rs](https://docs.rs/xforge/badge.svg)](https://docs.rs/xforge)
+[![license: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#-license)
+
 </div>
 
 ---
