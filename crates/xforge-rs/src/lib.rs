@@ -8,5 +8,7 @@ pub mod runner;
 pub mod watch;
 
 pub use dag::run_forge_script;
-pub use runner::{BuildRequest, run_build};
+pub use runner::{
+    BuildRequest, CargoBatch, parse_cargo_json_artifacts, plan_cargo_batches, run_build,
+};
 pub use watch::watch_loop;

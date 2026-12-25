@@ -10,5 +10,6 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+serde_json.workspace = true
 xforge-cache.workspace = true
 xforge-cc.workspace = true

@@ -10,6 +10,8 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
 xcompiler.workspace = true
 xforge-cache.workspace = true
 xsysroot.workspace = true

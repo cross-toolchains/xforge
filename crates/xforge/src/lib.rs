@@ -7,6 +7,9 @@
 pub use xforge_cache as cache;
 pub use xforge_cc as cc;
 
+#[cfg(feature = "cli")]
+pub mod cli;
+
 #[cfg(feature = "rust")]
 pub use xforge_rs as rust;
 

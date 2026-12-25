@@ -11,6 +11,7 @@ use std::path::Path;
 use std::process::Command;
 
 use xforge_cache::sha256_bytes;
+use xforge_cc::ToolchainOptions;
 
 /// Minimal embedded build API prelude injected when compiling a project's `forge.rs`.
 /// Keeps `forge.rs` zero-dependency and fast to compile while providing Configure -> Make DAG semantics.
@@ -57,6 +58,7 @@ pub mod xforge_api {
         pub xforge_bin: PathBuf,
         pub cli_targets: Vec<String>,
         pub release: bool,
+        pub toolchain_args: Vec<String>,
         steps: Vec<Step>,
     }
 
@@ -67,6 +69,7 @@ pub mod xforge_api {
             xforge_bin: PathBuf,
             cli_targets: Vec<String>,
             release: bool,
+            toolchain_args: Vec<String>,
         ) -> Self {
             Self {
                 project_dir,
@@ -74,6 +77,7 @@ pub mod xforge_api {
                 xforge_bin,
                 cli_targets,
                 release,
+                toolchain_args,
                 steps: Vec::new(),
             }
         }
@@ -286,6 +290,9 @@ pub mod xforge_api {
                     if let Some(first_target) = self.cli_targets.first() {
                         cmd.arg("-t").arg(first_target);
                     }
+                    for tc_arg in &self.toolchain_args {
+                        cmd.arg(tc_arg);
+                    }
                     for s in sources {
                         cmd.arg("--src").arg(s);
                     }
@@ -317,6 +324,9 @@ pub mod xforge_api {
                     }
                     for t in targets {
                         cmd.arg("-t").arg(t);
+                    }
+                    for tc_arg in &self.toolchain_args {
+                        cmd.arg(tc_arg);
                     }
                     for a in extra_args {
                         cmd.arg(a);
@@ -376,7 +386,25 @@ fn main() -> std::process::ExitCode {
     let release = args.next().as_deref() == Some("1");
     let cli_targets: Vec<String> = args.collect();
 
-    let mut b = Build::new(project_dir, cache_dir, xforge_bin, cli_targets, release);
+    let tc_count: usize = std::env::var("XFORGE_TC_ARGS_COUNT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let mut toolchain_args = Vec::with_capacity(tc_count);
+    for i in 0..tc_count {
+        if let Ok(val) = std::env::var(format!("XFORGE_TC_ARG_{i}")) {
+            toolchain_args.push(val);
+        }
+    }
+
+    let mut b = Build::new(
+        project_dir,
+        cache_dir,
+        xforge_bin,
+        cli_targets,
+        release,
+        toolchain_args,
+    );
     build(&mut b);
     match b.execute() {
         Ok(()) => std::process::ExitCode::SUCCESS,
@@ -395,6 +423,7 @@ pub fn run_forge_script(
     xforge_bin: &Path,
     targets: &[String],
     release: bool,
+    toolchain_opts: &ToolchainOptions,
 ) -> Result<(), String> {
     let script_path = project_dir.join("forge.rs");
     let user_src = fs::read_to_string(&script_path)
@@ -444,6 +473,11 @@ pub fn run_forge_script(
         .arg(if release { "1" } else { "0" });
     for t in targets {
         cmd.arg(t);
+    }
+    let tc_args = toolchain_opts.to_cli_args();
+    cmd.env("XFORGE_TC_ARGS_COUNT", tc_args.len().to_string());
+    for (i, arg) in tc_args.iter().enumerate() {
+        cmd.env(format!("XFORGE_TC_ARG_{i}"), arg);
     }
 
     let status = cmd

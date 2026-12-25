@@ -2,7 +2,7 @@
 //!
 //! Normalizes Rust, LLVM/Clang, GNU/GCC, and Zig target triples (plus optional
 //! version qualifiers such as `.2.31`, `android24`, and `ios16.0`) into a
-//! [`TargetSpec`] used across `xforge-cc`, `xforge-rs`, and `xforge-cli`.
+//! [`TargetSpec`] used across `xforge-cc`, `xforge-rs`, and `xforge`.
 
 use std::fmt;
 
@@ -107,14 +107,91 @@ impl TargetSpec {
     pub fn is_ios_simulator(&self) -> bool {
         self.cargo_triple.ends_with("-sim") || self.cargo_triple.starts_with("x86_64-apple-ios")
     }
+
+    /// Executable file extension for this target (`".exe"`, `".efi"`, `".wasm"`, or `""`).
+    pub fn exe_suffix(&self) -> &'static str {
+        if let Some(inner) = &self.inner {
+            return inner.exe_suffix();
+        }
+        match self.os {
+            TargetOs::Windows => ".exe",
+            TargetOs::Wasm => ".wasm",
+            _ => "",
+        }
+    }
+
+    /// Dynamic library file extension (`".dll"`, `".dylib"`, `".so"`, `".wasm"`).
+    pub fn dylib_suffix(&self) -> &'static str {
+        if let Some(inner) = &self.inner {
+            return inner.dylib_suffix();
+        }
+        match self.os {
+            TargetOs::Windows => ".dll",
+            TargetOs::MacOs | TargetOs::Ios => ".dylib",
+            TargetOs::Wasm => ".wasm",
+            _ => ".so",
+        }
+    }
+
+    /// Static library file extension (`".lib"` on Windows MSVC, `".a"` elsewhere).
+    pub fn staticlib_suffix(&self) -> &'static str {
+        if let Some(inner) = &self.inner {
+            return inner.staticlib_suffix();
+        }
+        if self.os == TargetOs::Windows && self.env == TargetEnv::Msvc {
+            ".lib"
+        } else {
+            ".a"
+        }
+    }
+
+    /// LLVM/Clang `--target=` triple string.
+    pub fn llvm_triple(&self) -> String {
+        if let Some(inner) = &self.inner {
+            inner.llvm_triple().into_owned()
+        } else {
+            self.cargo_triple.clone()
+        }
+    }
+
+    /// Returns the underlying `xtarget::Target`, parsing `cargo_triple` or falling back to host.
+    pub fn to_xtarget(&self) -> Target {
+        if let Some(inner) = &self.inner {
+            return inner.clone();
+        }
+        Target::parse_loose(&self.cargo_triple).unwrap_or_else(|_| Target::host())
+    }
 }
 
 impl fmt::Display for TargetSpec {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.glibc_version {
-            Some(ver) => write!(f, "{}.{}", self.cargo_triple, ver),
-            None => write!(f, "{}", self.cargo_triple),
+        if let Some(ver) = &self.glibc_version {
+            return write!(f, "{}.{}", self.cargo_triple, ver);
         }
+        if let Some(api) = self.android_api {
+            return write!(f, "{}{}", self.cargo_triple, api);
+        }
+        if let Some(ver) = &self.min_os_version {
+            for marker in [
+                "-apple-ios",
+                "-apple-darwin",
+                "-apple-tvos",
+                "-apple-watchos",
+                "-apple-visionos",
+            ] {
+                if let Some(pos) = self.cargo_triple.find(marker) {
+                    let split = pos + marker.len();
+                    return write!(
+                        f,
+                        "{}{}{}",
+                        &self.cargo_triple[..split],
+                        ver,
+                        &self.cargo_triple[split..]
+                    );
+                }
+            }
+        }
+        write!(f, "{}", self.cargo_triple)
     }
 }
 

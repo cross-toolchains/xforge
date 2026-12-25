@@ -1,5 +1,5 @@
 //! Target toolchain orchestration powered by [`xcompiler`] (`xllvm` + `xgcc`)
-//! and [`xsysroot`] (`xlinux`, `xmac`, `xios`, `xdroid`, `xohos`, `xwindows`).
+//! and [`xsysroot`] (`resolve_sysroot` + `plan_sysroot_provider`).
 
 use std::collections::BTreeMap;
 use std::env;
@@ -7,8 +7,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use xcompiler::{CompilerBackend, ResolveOptions, ResolvedCompiler, resolve_compiler};
-use xsysroot::{xdroid, xios, xlinux, xmac, xohos, xwindows};
-use xtarget::Endianness;
+use xsysroot::{
+    ResolveOptions as SysrootResolveOptions, SysrootProvider, plan_sysroot_provider,
+    resolve_sysroot, xlinux,
+};
+use xtarget::{Endianness, TargetOs as XTargetOs};
 
 use crate::target::{TargetEnv, TargetOs, TargetSpec};
 
@@ -25,13 +28,23 @@ pub struct ToolchainEnv {
     pub ar: Option<PathBuf>,
     pub ranlib: Option<PathBuf>,
     pub linker: Option<PathBuf>,
+    pub strip: Option<PathBuf>,
+    pub nm: Option<PathBuf>,
+    pub objcopy: Option<PathBuf>,
+    pub rc: Option<PathBuf>,
+    pub windres: Option<PathBuf>,
+    pub sysroot: Option<PathBuf>,
     pub sdkroot: Option<PathBuf>,
+    pub ldflags: Option<String>,
+    pub llvm_bin_dir: Option<PathBuf>,
 }
 
 impl ToolchainEnv {
     /// Returns a full environment map suitable for generic commands (`xforge run`,
     /// `xforge env`, `xforge go`, Make/Autotools, Python/Node native builds) by
-    /// adding bare `CC`/`CXX`/`AR`/`RANLIB`/`CFLAGS`/`CXXFLAGS` and Go CGO vars.
+    /// adding bare `CC`/`CXX`/`AR`/`RANLIB`/`STRIP`/`NM`/`OBJCOPY`/`RC`/`WINDRES`,
+    /// `CFLAGS`/`CXXFLAGS`/`LDFLAGS`, `PKG_CONFIG_*`, `CC_FOR_BUILD`/`HOST_CC`,
+    /// and Go CGO vars.
     pub fn generic_vars(&self, target: &TargetSpec) -> BTreeMap<String, String> {
         let mut out = self.vars.clone();
         if let Some(cc) = &self.cc {
@@ -46,9 +59,25 @@ impl ToolchainEnv {
         if let Some(ranlib) = &self.ranlib {
             out.insert("RANLIB".to_string(), ranlib.display().to_string());
         }
+        if let Some(strip) = &self.strip {
+            out.insert("STRIP".to_string(), strip.display().to_string());
+        }
+        if let Some(nm) = &self.nm {
+            out.insert("NM".to_string(), nm.display().to_string());
+        }
+        if let Some(objcopy) = &self.objcopy {
+            out.insert("OBJCOPY".to_string(), objcopy.display().to_string());
+        }
+        if let Some(rc) = &self.rc {
+            out.insert("RC".to_string(), rc.display().to_string());
+        }
+        if let Some(windres) = self.windres.as_ref().or(self.rc.as_ref()) {
+            out.insert("WINDRES".to_string(), windres.display().to_string());
+        }
         if let Some(sdkroot) = &self.sdkroot {
             out.insert("SDKROOT".to_string(), sdkroot.display().to_string());
         }
+
         let lower = target.env_lower();
         if let Some(cflags) = self.vars.get(&format!("CFLAGS_{lower}")) {
             out.insert("CFLAGS".to_string(), cflags.clone());
@@ -56,6 +85,28 @@ impl ToolchainEnv {
         if let Some(cxxflags) = self.vars.get(&format!("CXXFLAGS_{lower}")) {
             out.insert("CXXFLAGS".to_string(), cxxflags.clone());
         }
+        if let Some(ldflags) = self
+            .vars
+            .get(&format!("LDFLAGS_{lower}"))
+            .or(self.ldflags.as_ref())
+        {
+            out.insert("LDFLAGS".to_string(), ldflags.clone());
+        }
+
+        if self.cc.is_some() {
+            out.insert("PKG_CONFIG_ALLOW_CROSS".to_string(), "1".to_string());
+            if let Some(sysroot) = &self.sysroot {
+                out.insert(
+                    "PKG_CONFIG_SYSROOT_DIR".to_string(),
+                    sysroot.display().to_string(),
+                );
+            }
+            if let Some(host_cc) = detect_host_cc() {
+                out.insert("CC_FOR_BUILD".to_string(), host_cc.clone());
+                out.insert("HOST_CC".to_string(), host_cc);
+            }
+        }
+
         if let Some(inner) = &target.inner {
             if let Some(goos) = inner.golang_os() {
                 out.insert("GOOS".to_string(), goos.to_string());
@@ -113,6 +164,57 @@ impl Default for ToolchainOptions {
     }
 }
 
+impl ToolchainOptions {
+    /// Converts `ToolchainOptions` into CLI flags suitable for forwarding to child `xforge` processes.
+    pub fn to_cli_args(&self) -> Vec<String> {
+        let mut args = Vec::new();
+        match self.backend {
+            CompilerBackend::Llvm => {}
+            CompilerBackend::Gcc => {
+                args.push("--backend".to_string());
+                args.push("gcc".to_string());
+            }
+        }
+        if self.fallback {
+            args.push("--fallback".to_string());
+        }
+        if let Some(ver) = &self.llvm_version {
+            args.push("--llvm-version".to_string());
+            args.push(ver.clone());
+        }
+        if let Some(p) = &self.apple_sdk {
+            args.push("--apple-sdk".to_string());
+            args.push(p.display().to_string());
+        }
+        if let Some(p) = &self.msvc_sdk {
+            args.push("--msvc-sdk".to_string());
+            args.push(p.display().to_string());
+        }
+        if let Some(p) = &self.android_ndk {
+            args.push("--android-ndk".to_string());
+            args.push(p.display().to_string());
+        }
+        if let Some(p) = &self.ohos_sdk {
+            args.push("--ohos-sdk".to_string());
+            args.push(p.display().to_string());
+        }
+        if let Some(p) = &self.sysroot {
+            args.push("--sysroot".to_string());
+            args.push(p.display().to_string());
+        }
+        if self.accept_ms_license {
+            args.push("--accept-ms-license".to_string());
+        }
+        if self.accept_apple_license {
+            args.push("--accept-apple-license".to_string());
+        }
+        if self.accept_android_license {
+            args.push("--accept-android-license".to_string());
+        }
+        args
+    }
+}
+
 pub fn cache_root() -> PathBuf {
     if let Ok(dir) = env::var("XFORGE_CACHE_DIR") {
         return PathBuf::from(dir);
@@ -123,24 +225,77 @@ pub fn cache_root() -> PathBuf {
     PathBuf::from(home).join(".cache").join("xforge")
 }
 
-fn exe_name(base: &str) -> String {
-    if cfg!(windows) {
-        format!("{base}.cmd")
+fn find_llvm_tool(llvm_root: &Path, name: &str) -> Option<PathBuf> {
+    let exe = if cfg!(windows) {
+        format!("{name}.exe")
     } else {
-        base.to_string()
-    }
+        name.to_string()
+    };
+    let candidate = llvm_root.join("bin").join(exe);
+    candidate.is_file().then_some(candidate)
 }
 
-fn find_wrapper(bin_dir: &Path, name: &str) -> Option<PathBuf> {
-    let primary = bin_dir.join(exe_name(name));
-    if primary.is_file() {
-        return Some(primary);
+/// Checks whether an existing `xsysroot` wrapper script references a different LLVM
+/// binary directory than `expected_clang` (e.g. stale `/usr/bin/clang` or another
+/// `--llvm-version`). Returns `false` if the wrapper already matches or is not a script.
+fn wrapper_points_to_different_clang(wrapper: &Path, expected_clang: &Path) -> bool {
+    let Ok(contents) = fs::read_to_string(wrapper) else {
+        return false;
+    };
+    let Some(expected_bin_dir) = expected_clang.parent() else {
+        return false;
+    };
+    let expected_dir_str = expected_bin_dir.display().to_string();
+    !contents.contains(&expected_dir_str)
+}
+
+fn find_sibling_tool(tool_path: &Path, suffix: &str) -> Option<PathBuf> {
+    let parent = tool_path.parent()?;
+    let file_name = tool_path.file_name()?.to_str()?;
+    let stem = file_name.strip_suffix(".exe").unwrap_or(file_name);
+    let prefix = stem.strip_suffix("gcc").unwrap_or("");
+    let exe = if cfg!(windows) { ".exe" } else { "" };
+    let candidate = parent.join(format!("{prefix}{suffix}{exe}"));
+    candidate.is_file().then_some(candidate)
+}
+
+fn detect_host_cc() -> Option<String> {
+    if let Ok(cc) = env::var("CC_FOR_BUILD")
+        && !cc.is_empty()
+    {
+        return Some(cc);
     }
-    let plain = bin_dir.join(name);
-    if plain.is_file() {
-        return Some(plain);
+    if let Ok(cc) = env::var("HOST_CC")
+        && !cc.is_empty()
+    {
+        return Some(cc);
     }
-    None
+    let candidates: &[&str] = if cfg!(windows) {
+        &["cl.exe", "clang.exe", "gcc.exe"]
+    } else {
+        &["/usr/bin/cc", "/usr/bin/clang", "/usr/bin/gcc"]
+    };
+    for c in candidates {
+        if Path::new(c).is_file() {
+            return Some((*c).to_string());
+        }
+    }
+    if let Some(path_var) = env::var_os("PATH") {
+        let names: &[&str] = if cfg!(windows) {
+            &["cl.exe", "clang.exe", "gcc.exe"]
+        } else {
+            &["cc", "clang", "gcc"]
+        };
+        for dir in env::split_paths(&path_var) {
+            for name in names {
+                let p = dir.join(name);
+                if p.is_file() {
+                    return Some(p.display().to_string());
+                }
+            }
+        }
+    }
+    Some(if cfg!(windows) { "cl" } else { "cc" }.to_string())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -177,7 +332,15 @@ fn build_env(
         ar,
         ranlib,
         linker: Some(linker),
+        strip: None,
+        nm: None,
+        objcopy: None,
+        rc: None,
+        windres: None,
+        sysroot: None,
         sdkroot,
+        ldflags: None,
+        llvm_bin_dir: None,
     }
 }
 
@@ -242,12 +405,17 @@ fn prepare_gcc_env(
         None,
         format!("xgcc {} ({})", gcc.version, gcc.gcc.display()),
     );
+    tc.strip = find_sibling_tool(&gcc.gcc, "strip");
+    tc.nm = find_sibling_tool(&gcc.gcc, "nm");
+    tc.objcopy = find_sibling_tool(&gcc.gcc, "objcopy");
 
     let lower = target.env_lower();
     if let Some(sysroot) = &opts.sysroot {
         let flag = format!("--sysroot={}", sysroot.display());
         tc.vars.insert(format!("CFLAGS_{lower}"), flag.clone());
-        tc.vars.insert(format!("CXXFLAGS_{lower}"), flag);
+        tc.vars.insert(format!("CXXFLAGS_{lower}"), flag.clone());
+        tc.sysroot = Some(sysroot.clone());
+        tc.ldflags = Some(flag);
         tc.summary
             .push_str(&format!(" + sysroot {}", sysroot.display()));
     } else if target.os == TargetOs::Linux
@@ -270,11 +438,33 @@ fn prepare_gcc_env(
         }
         let flag = format!("--sysroot={}", sysroot_dir.display());
         tc.vars.insert(format!("CFLAGS_{lower}"), flag.clone());
-        tc.vars.insert(format!("CXXFLAGS_{lower}"), flag);
+        tc.vars.insert(format!("CXXFLAGS_{lower}"), flag.clone());
+        tc.sysroot = Some(sysroot_dir);
+        tc.ldflags = Some(flag);
         tc.summary.push_str(&format!(" + xlinux glibc {glibc}"));
     }
 
     Ok(tc)
+}
+
+fn attach_llvm_binutils(
+    tc: &mut ToolchainEnv,
+    target: &TargetSpec,
+    llvm: &xcompiler::xllvm::LlvmToolchain,
+) {
+    tc.strip = find_llvm_tool(&llvm.root, "llvm-strip");
+    tc.nm = find_llvm_tool(&llvm.root, "llvm-nm");
+    tc.objcopy = llvm
+        .objcopy
+        .clone()
+        .or_else(|| find_llvm_tool(&llvm.root, "llvm-objcopy"));
+    if target.os == TargetOs::Windows {
+        let rc = find_llvm_tool(&llvm.root, "llvm-rc");
+        let windres = find_llvm_tool(&llvm.root, "llvm-windres");
+        tc.rc = rc.clone().or_else(|| windres.clone());
+        tc.windres = windres.or(rc);
+    }
+    tc.llvm_bin_dir = Some(llvm.root.join("bin"));
 }
 
 fn prepare_llvm_env(
@@ -282,362 +472,101 @@ fn prepare_llvm_env(
     opts: &ToolchainOptions,
     llvm: &xcompiler::xllvm::LlvmToolchain,
 ) -> Result<ToolchainEnv, String> {
-    match target.os {
-        TargetOs::Linux => prepare_linux_llvm(target, opts, llvm),
-        TargetOs::MacOs => prepare_macos_llvm(target, opts, llvm),
-        TargetOs::Ios => prepare_ios_llvm(target, opts, llvm),
-        TargetOs::Android => prepare_android_llvm(target, opts, llvm),
-        TargetOs::Ohos => prepare_ohos_llvm(target, opts, llvm),
-        TargetOs::Windows => prepare_windows_llvm(target, opts, llvm),
-        TargetOs::Wasm | TargetOs::BareMetal | TargetOs::Other => {
-            let linker = if target.os == TargetOs::Wasm {
-                llvm.lld.clone()
-            } else {
-                llvm.clang.clone()
-            };
-            Ok(build_env(
-                target,
-                llvm.clang.clone(),
-                llvm.clangxx.clone(),
-                llvm.ar.clone(),
-                llvm.ranlib.clone(),
-                linker,
-                None,
-                format!("xllvm {} ({})", llvm.version, llvm.clang.display()),
-            ))
-        }
-    }
-}
+    let target_str = target.to_string();
+    let (parsed, provider) = plan_sysroot_provider(&target_str)?;
 
-fn prepare_linux_llvm(
-    target: &TargetSpec,
-    opts: &ToolchainOptions,
-    llvm: &xcompiler::xllvm::LlvmToolchain,
-) -> Result<ToolchainEnv, String> {
-    if let Some(sysroot) = &opts.sysroot {
+    if provider == SysrootProvider::None {
+        let llvm_triple = parsed.llvm_triple().into_owned();
+        let linker = match parsed.os() {
+            XTargetOs::WasmFreestanding | XTargetOs::Wasi | XTargetOs::Emscripten => {
+                find_llvm_tool(&llvm.root, "wasm-ld").unwrap_or_else(|| llvm.lld.clone())
+            }
+            XTargetOs::Uefi => {
+                find_llvm_tool(&llvm.root, "lld-link").unwrap_or_else(|| llvm.lld.clone())
+            }
+            _ => llvm.clang.clone(),
+        };
         let mut tc = build_env(
             target,
             llvm.clang.clone(),
             llvm.clangxx.clone(),
             llvm.ar.clone(),
             llvm.ranlib.clone(),
-            llvm.clang.clone(),
+            linker,
             None,
-            format!("xllvm {} + sysroot {}", llvm.version, sysroot.display()),
+            format!("xllvm {} ({})", llvm.version, llvm.clang.display()),
         );
         let lower = target.env_lower();
-        let flag = format!(
-            "--target={} --sysroot={}",
-            target.cargo_triple,
-            sysroot.display()
-        );
+        let flag = format!("--target={llvm_triple}");
         tc.vars.insert(format!("CFLAGS_{lower}"), flag.clone());
-        tc.vars.insert(format!("CXXFLAGS_{lower}"), flag);
+        tc.vars.insert(format!("CXXFLAGS_{lower}"), flag.clone());
+        tc.ldflags = Some(flag);
+        attach_llvm_binutils(&mut tc, target, llvm);
         return Ok(tc);
     }
 
-    let (linux_target, _) = xlinux::target::LinuxTarget::parse(&target.cargo_triple)?;
-    let glibc = target
-        .glibc_version
-        .clone()
-        .unwrap_or_else(|| xlinux::target::DEFAULT_GLIBC.to_string());
-    let cache_dir = xlinux::splat::default_cache_dir();
-    let output_dir = xlinux::splat::default_splat_dir(&cache_dir, &linux_target, &glibc);
-    let bin_dir = output_dir.join("bin");
-    let cc_name = format!("{}-clang", target.cargo_triple);
-    let cxx_name = format!("{}-clang++", target.cargo_triple);
-
-    if find_wrapper(&bin_dir, &cc_name).is_none() {
-        xlinux::splat::run_splat(&xlinux::splat::SplatOptions {
-            target: linux_target,
-            glibc: glibc.clone(),
-            output_dir: output_dir.clone(),
-            cache_dir,
-            clang_bin: Some(llvm.clang.clone()),
-            verbose: false,
-        })?;
-    }
-
-    let cc = find_wrapper(&bin_dir, &cc_name).ok_or_else(|| {
-        format!(
-            "missing xlinux wrapper `{cc_name}` in {}",
-            bin_dir.display()
-        )
-    })?;
-    let cxx = find_wrapper(&bin_dir, &cxx_name).unwrap_or_else(|| cc.clone());
-    let abi_note = if target.env == TargetEnv::Musl {
-        "musl".to_string()
-    } else {
-        format!("glibc {glibc}")
-    };
-    Ok(build_env(
-        target,
-        cc.clone(),
-        cxx,
-        llvm.ar.clone(),
-        llvm.ranlib.clone(),
-        cc,
-        None,
-        format!("xllvm {} + xlinux ({abi_note})", llvm.version),
-    ))
-}
-
-fn prepare_macos_llvm(
-    target: &TargetSpec,
-    opts: &ToolchainOptions,
-    llvm: &xcompiler::xllvm::LlvmToolchain,
-) -> Result<ToolchainEnv, String> {
-    let cache_dir = xmac::splat::default_cache_dir();
-    let output_dir = xmac::splat::default_splat_dir(&cache_dir);
-    let bin_dir = output_dir.join("bin");
-    let sdk_dir = opts
-        .apple_sdk
-        .clone()
-        .unwrap_or_else(|| output_dir.join("MacOSX.sdk"));
-    let cc_name = format!("{}-clang", target.cargo_triple);
-    let cxx_name = format!("{}-clang++", target.cargo_triple);
-
-    if opts.apple_sdk.is_none() && find_wrapper(&bin_dir, &cc_name).is_none() {
-        xmac::splat::run_splat(&xmac::splat::SplatOptions {
-            product_id: None,
-            output_dir: output_dir.clone(),
-            cache_dir,
-            clang_bin: Some(llvm.clang.clone()),
-            accept_license: opts.accept_apple_license || env::var("XMAC_ACCEPT_LICENSE").is_ok(),
-            verbose: false,
-        })?;
-    }
-
-    let (cc, cxx) = if let Some(cc) = find_wrapper(&bin_dir, &cc_name) {
-        let cxx = find_wrapper(&bin_dir, &cxx_name).unwrap_or_else(|| cc.clone());
-        (cc, cxx)
-    } else {
-        (llvm.clang.clone(), llvm.clangxx.clone())
-    };
-    Ok(build_env(
-        target,
-        cc.clone(),
-        cxx,
-        llvm.ar.clone(),
-        llvm.ranlib.clone(),
-        cc,
-        Some(sdk_dir.clone()),
-        format!("xllvm {} + xmac ({})", llvm.version, sdk_dir.display()),
-    ))
-}
-
-fn prepare_ios_llvm(
-    target: &TargetSpec,
-    opts: &ToolchainOptions,
-    llvm: &xcompiler::xllvm::LlvmToolchain,
-) -> Result<ToolchainEnv, String> {
-    let cache_dir = xios::splat::default_cache_dir();
-    let output_dir = xios::splat::default_splat_dir(&cache_dir);
-    let bin_dir = output_dir.join("bin");
-    let cc_name = format!("{}-clang", target.cargo_triple);
-    let cxx_name = format!("{}-clang++", target.cargo_triple);
-
-    if find_wrapper(&bin_dir, &cc_name).is_none() {
-        let min_ios = target
-            .min_os_version
-            .clone()
-            .unwrap_or_else(|| xios::splat::DEFAULT_MIN_IOS.to_string());
-        xios::splat::run_splat(&xios::splat::SplatOptions {
-            from: opts.apple_sdk.clone(),
-            output_dir: output_dir.clone(),
-            min_ios,
-            include_simulator: target.is_ios_simulator(),
-            clang_bin: Some(llvm.clang.clone()),
-            verbose: false,
-        })?;
-    }
-
-    let sdk_name = if target.is_ios_simulator() {
-        "iPhoneSimulator.sdk"
-    } else {
-        "iPhoneOS.sdk"
-    };
-    let sdk_dir = output_dir.join(sdk_name);
-    let cc = find_wrapper(&bin_dir, &cc_name)
-        .ok_or_else(|| format!("missing xios wrapper `{cc_name}` in {}", bin_dir.display()))?;
-    let cxx = find_wrapper(&bin_dir, &cxx_name).unwrap_or_else(|| cc.clone());
-    Ok(build_env(
-        target,
-        cc.clone(),
-        cxx,
-        llvm.ar.clone(),
-        llvm.ranlib.clone(),
-        cc,
-        Some(sdk_dir),
-        format!("xllvm {} + xios ({sdk_name})", llvm.version),
-    ))
-}
-
-fn prepare_android_llvm(
-    target: &TargetSpec,
-    opts: &ToolchainOptions,
-    llvm: &xcompiler::xllvm::LlvmToolchain,
-) -> Result<ToolchainEnv, String> {
-    let api_level = target.android_api.unwrap_or(xdroid::ndk::DEFAULT_API_LEVEL);
-    let cache_dir = xdroid::splat::default_cache_dir();
-    let output_dir = xdroid::splat::default_splat_dir(&cache_dir);
-    let bin_dir = output_dir.join("bin");
-    let clang_prefix = if target.cargo_triple == "armv7-linux-androideabi" {
-        "armv7a-linux-androideabi"
-    } else {
-        target.cargo_triple.as_str()
-    };
-    let cc_name = format!("{clang_prefix}{api_level}-clang");
-    let cxx_name = format!("{clang_prefix}{api_level}-clang++");
-
-    if find_wrapper(&bin_dir, &cc_name).is_none() {
-        xdroid::splat::run_splat(&xdroid::splat::SplatOptions {
-            ndk_version: xdroid::ndk::DEFAULT_NDK_VERSION.to_string(),
-            api_level,
-            output_dir: output_dir.clone(),
-            cache_dir,
-            clang_bin: Some(llvm.clang.clone()),
-            accept_license: opts.accept_android_license
-                || env::var("XDROID_ACCEPT_LICENSE").is_ok(),
-            verbose: false,
-        })?;
-    }
-
-    let cc = find_wrapper(&bin_dir, &cc_name).ok_or_else(|| {
-        format!(
-            "missing xdroid wrapper `{cc_name}` in {}",
-            bin_dir.display()
-        )
-    })?;
-    let cxx = find_wrapper(&bin_dir, &cxx_name).unwrap_or_else(|| cc.clone());
-    Ok(build_env(
-        target,
-        cc.clone(),
-        cxx,
-        llvm.ar.clone(),
-        llvm.ranlib.clone(),
-        cc,
-        None,
-        format!("xllvm {} + xdroid (API {api_level})", llvm.version),
-    ))
-}
-
-fn prepare_ohos_llvm(
-    target: &TargetSpec,
-    opts: &ToolchainOptions,
-    llvm: &xcompiler::xllvm::LlvmToolchain,
-) -> Result<ToolchainEnv, String> {
-    let cache_dir = xohos::splat::default_cache_dir();
-    let output_dir = xohos::splat::default_splat_dir(&cache_dir);
-    let bin_dir = output_dir.join("bin");
-    let cc_name = format!("{}-clang", target.cargo_triple);
-    let cxx_name = format!("{}-clang++", target.cargo_triple);
-
-    if find_wrapper(&bin_dir, &cc_name).is_none() {
-        xohos::splat::run_splat(&xohos::splat::SplatOptions {
-            version: xohos::sdk::DEFAULT_OHOS_VERSION.to_string(),
-            from: opts.ohos_sdk.clone(),
-            output_dir: output_dir.clone(),
-            cache_dir,
-            clang_bin: Some(llvm.clang.clone()),
-            verbose: false,
-        })?;
-    }
-
-    let cc = find_wrapper(&bin_dir, &cc_name)
-        .ok_or_else(|| format!("missing xohos wrapper `{cc_name}` in {}", bin_dir.display()))?;
-    let cxx = find_wrapper(&bin_dir, &cxx_name).unwrap_or_else(|| cc.clone());
-    Ok(build_env(
-        target,
-        cc.clone(),
-        cxx,
-        llvm.ar.clone(),
-        llvm.ranlib.clone(),
-        cc,
-        None,
-        format!(
-            "xllvm {} + xohos ({})",
-            llvm.version,
-            xohos::sdk::DEFAULT_OHOS_VERSION
-        ),
-    ))
-}
-
-fn prepare_windows_llvm(
-    target: &TargetSpec,
-    opts: &ToolchainOptions,
-    llvm: &xcompiler::xllvm::LlvmToolchain,
-) -> Result<ToolchainEnv, String> {
-    let win_target = xwindows::target::WindowsTarget::parse(&target.cargo_triple)?;
-    let mut splat_opts = xwindows::splat::SplatOptions::for_target(win_target);
-    if let Some(dir) = &opts.msvc_sdk {
-        splat_opts.output_dir = dir.clone();
-    }
-    splat_opts.clang_bin = Some(llvm.clang.clone());
-    splat_opts.accept_license =
-        opts.accept_ms_license || env::var("XWINDOWS_ACCEPT_LICENSE").is_ok();
-
-    let bin_dir = splat_opts.output_dir.join("bin");
-    let is_msvc = target.env == TargetEnv::Msvc;
-    let primary_wrapper = if is_msvc {
-        format!("{}-clang-cl", target.cargo_triple)
-    } else {
-        format!("{}-clang", target.cargo_triple)
+    let sysroot_opts = SysrootResolveOptions {
+        clang_bin: Some(llvm.clang.clone()),
+        apple_sdk: opts.apple_sdk.clone(),
+        msvc_sdk: opts.msvc_sdk.clone(),
+        android_ndk: opts.android_ndk.clone(),
+        ohos_sdk: opts.ohos_sdk.clone(),
+        sysroot: opts.sysroot.clone(),
+        accept_ms_license: opts.accept_ms_license,
+        accept_apple_license: opts.accept_apple_license,
+        accept_android_license: opts.accept_android_license,
+        ..SysrootResolveOptions::default()
     };
 
-    if find_wrapper(&bin_dir, &primary_wrapper).is_none() {
-        xwindows::splat::run_splat(&splat_opts)?;
+    let mut resolved = resolve_sysroot(&target_str, &sysroot_opts)?;
+    if wrapper_points_to_different_clang(&resolved.cc, &llvm.clang) {
+        let _ = fs::remove_file(&resolved.cc);
+        if let Some(cxx) = &resolved.cxx {
+            let _ = fs::remove_file(cxx);
+        }
+        if let Some(linker) = &resolved.linker
+            && linker != &resolved.cc
+        {
+            let _ = fs::remove_file(linker);
+        }
+        resolved = resolve_sysroot(&target_str, &sysroot_opts)?;
     }
-
-    if is_msvc {
-        let cc = find_wrapper(&bin_dir, &primary_wrapper).ok_or_else(|| {
-            format!(
-                "missing xwindows wrapper `{primary_wrapper}` in {}",
-                bin_dir.display()
-            )
-        })?;
-        let linker_name = format!("{}-lld-link", target.cargo_triple);
-        let linker = find_wrapper(&bin_dir, &linker_name).unwrap_or_else(|| llvm.lld.clone());
-        let llvm_lib = llvm.root.join("bin").join(if cfg!(windows) {
-            "llvm-lib.exe"
+    let is_msvc = target.os == TargetOs::Windows && target.env == TargetEnv::Msvc;
+    let ar = if is_msvc {
+        find_llvm_tool(&llvm.root, "llvm-lib").or_else(|| llvm.ar.clone())
+    } else {
+        llvm.ar.clone()
+    };
+    let ranlib = if is_msvc { None } else { llvm.ranlib.clone() };
+    let cxx = resolved.cxx.unwrap_or_else(|| resolved.cc.clone());
+    let linker = resolved.linker.unwrap_or_else(|| {
+        if is_msvc {
+            llvm.lld.clone()
         } else {
-            "llvm-lib"
-        });
-        let ar = if llvm_lib.is_file() {
-            Some(llvm_lib)
-        } else {
-            llvm.ar.clone()
-        };
-        Ok(build_env(
-            target,
-            cc.clone(),
-            cc,
-            ar,
-            None,
-            linker,
-            None,
-            format!("xllvm {} + xwindows (MSVC)", llvm.version),
-        ))
+            resolved.cc.clone()
+        }
+    });
+
+    let mut tc = build_env(
+        target,
+        resolved.cc,
+        cxx,
+        ar,
+        ranlib,
+        linker,
+        resolved.sdkroot.clone(),
+        format!("xllvm {} + {}", llvm.version, resolved.summary),
+    );
+    tc.sysroot = Some(resolved.sysroot_dir.clone());
+    tc.ldflags = if let Some(sdkroot) = &resolved.sdkroot {
+        Some(format!("-isysroot {}", sdkroot.display()))
+    } else if is_msvc {
+        None
     } else {
-        let cc = find_wrapper(&bin_dir, &primary_wrapper).ok_or_else(|| {
-            format!(
-                "missing xwindows wrapper `{primary_wrapper}` in {}",
-                bin_dir.display()
-            )
-        })?;
-        let cxx_name = format!("{}-clang++", target.cargo_triple);
-        let cxx = find_wrapper(&bin_dir, &cxx_name).unwrap_or_else(|| cc.clone());
-        Ok(build_env(
-            target,
-            cc.clone(),
-            cxx,
-            llvm.ar.clone(),
-            llvm.ranlib.clone(),
-            cc,
-            None,
-            format!("xllvm {} + xwindows (MinGW/UCRT)", llvm.version),
-        ))
-    }
+        Some(format!("--sysroot={}", resolved.sysroot_dir.display()))
+    };
+    attach_llvm_binutils(&mut tc, target, llvm);
+    Ok(tc)
 }
 
 fn cmake_path(path: &Path) -> String {
@@ -675,11 +604,28 @@ pub fn render_cmake_toolchain(target: &TargetSpec, tc: &ToolchainEnv) -> String 
     if let Some(ranlib) = &tc.ranlib {
         lines.push(format!("set(CMAKE_RANLIB \"{}\")", cmake_path(ranlib)));
     }
+    if target.os == TargetOs::Windows
+        && let Some(rc) = &tc.rc
+    {
+        lines.push(format!("set(CMAKE_RC_COMPILER \"{}\")", cmake_path(rc)));
+    }
+
+    let is_msvc = target.os == TargetOs::Windows && target.env == TargetEnv::Msvc;
     if let Some(sdkroot) = &tc.sdkroot {
         lines.push(format!(
             "set(CMAKE_OSX_SYSROOT \"{}\")",
             cmake_path(sdkroot)
         ));
+    } else if !is_msvc && let Some(sysroot) = &tc.sysroot {
+        lines.push(format!("set(CMAKE_SYSROOT \"{}\")", cmake_path(sysroot)));
+    }
+
+    let lower = target.env_lower();
+    if let Some(cflags) = tc.vars.get(&format!("CFLAGS_{lower}")) {
+        lines.push(format!("set(CMAKE_C_FLAGS_INIT \"{cflags}\")"));
+    }
+    if let Some(cxxflags) = tc.vars.get(&format!("CXXFLAGS_{lower}")) {
+        lines.push(format!("set(CMAKE_CXX_FLAGS_INIT \"{cxxflags}\")"));
     }
 
     lines.push("set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)".to_string());
@@ -721,6 +667,9 @@ pub fn render_meson_cross_file(target: &TargetSpec, tc: &ToolchainEnv) -> String
     }
     if let Some(ranlib) = &tc.ranlib {
         lines.push(format!("ranlib = '{}'", cmake_path(ranlib)));
+    }
+    if let Some(strip) = &tc.strip {
+        lines.push(format!("strip = '{}'", cmake_path(strip)));
     }
 
     lines.push(String::new());
@@ -768,52 +717,134 @@ mod tests {
     #[test]
     fn renders_cmake_and_meson_files_with_xtarget_metadata() {
         let target = TargetSpec::parse("aarch64-unknown-linux-gnu.2.31");
-        let tc = build_env(
+        let mut tc = build_env(
             &target,
             PathBuf::from("/opt/xlinux/bin/aarch64-unknown-linux-gnu-clang"),
             PathBuf::from("/opt/xlinux/bin/aarch64-unknown-linux-gnu-clang++"),
             Some(PathBuf::from("/opt/xllvm/bin/llvm-ar")),
-            None,
+            Some(PathBuf::from("/opt/xllvm/bin/llvm-ranlib")),
             PathBuf::from("/opt/xlinux/bin/aarch64-unknown-linux-gnu-clang"),
             None,
             "test".to_string(),
+        );
+        tc.sysroot = Some(PathBuf::from("/opt/xlinux/sysroot"));
+        tc.strip = Some(PathBuf::from("/opt/xllvm/bin/llvm-strip"));
+        tc.nm = Some(PathBuf::from("/opt/xllvm/bin/llvm-nm"));
+        tc.objcopy = Some(PathBuf::from("/opt/xllvm/bin/llvm-objcopy"));
+        tc.ldflags = Some("--sysroot=/opt/xlinux/sysroot".to_string());
+        tc.vars.insert(
+            "CFLAGS_aarch64_unknown_linux_gnu".to_string(),
+            "--target=aarch64-unknown-linux-gnu".to_string(),
+        );
+        tc.vars.insert(
+            "CXXFLAGS_aarch64_unknown_linux_gnu".to_string(),
+            "--target=aarch64-unknown-linux-gnu".to_string(),
         );
 
         let cmake = render_cmake_toolchain(&target, &tc);
         assert!(cmake.contains("set(CMAKE_SYSTEM_NAME \"Linux\")"));
         assert!(cmake.contains("set(CMAKE_SYSTEM_PROCESSOR \"aarch64\")"));
+        assert!(cmake.contains("set(CMAKE_SYSROOT \"/opt/xlinux/sysroot\")"));
+        assert!(cmake.contains("set(CMAKE_C_FLAGS_INIT \"--target=aarch64-unknown-linux-gnu\")"));
+        assert!(cmake.contains("set(CMAKE_CXX_FLAGS_INIT \"--target=aarch64-unknown-linux-gnu\")"));
         assert!(cmake.contains("aarch64-unknown-linux-gnu-clang"));
 
         let meson = render_meson_cross_file(&target, &tc);
         assert!(meson.contains("system = 'linux'"));
         assert!(meson.contains("cpu_family = 'aarch64'"));
         assert!(meson.contains("endian = 'little'"));
+        assert!(meson.contains("strip = '/opt/xllvm/bin/llvm-strip'"));
 
         let vars = tc.generic_vars(&target);
         assert_eq!(vars.get("GOOS").map(String::as_str), Some("linux"));
         assert_eq!(vars.get("GOARCH").map(String::as_str), Some("arm64"));
         assert_eq!(vars.get("CGO_ENABLED").map(String::as_str), Some("1"));
+        assert_eq!(
+            vars.get("LDFLAGS").map(String::as_str),
+            Some("--sysroot=/opt/xlinux/sysroot")
+        );
+        assert_eq!(
+            vars.get("STRIP").map(String::as_str),
+            Some("/opt/xllvm/bin/llvm-strip")
+        );
+        assert_eq!(
+            vars.get("NM").map(String::as_str),
+            Some("/opt/xllvm/bin/llvm-nm")
+        );
+        assert_eq!(
+            vars.get("OBJCOPY").map(String::as_str),
+            Some("/opt/xllvm/bin/llvm-objcopy")
+        );
+        assert_eq!(
+            vars.get("PKG_CONFIG_ALLOW_CROSS").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            vars.get("PKG_CONFIG_SYSROOT_DIR").map(String::as_str),
+            Some("/opt/xlinux/sysroot")
+        );
+        assert!(vars.contains_key("CC_FOR_BUILD"));
+        assert!(vars.contains_key("HOST_CC"));
         assert!(vars.contains_key("CC"));
     }
 
     #[test]
-    fn cargo_vars_do_not_leak_global_sdkroot() {
-        let target = TargetSpec::parse("aarch64-apple-ios");
+    fn renders_windows_rc_compiler_and_windres_vars() {
+        let target = TargetSpec::parse("x86_64-pc-windows-msvc");
+        let mut tc = build_env(
+            &target,
+            PathBuf::from("/opt/xwindows/bin/x86_64-pc-windows-msvc-clang-cl"),
+            PathBuf::from("/opt/xwindows/bin/x86_64-pc-windows-msvc-clang-cl"),
+            Some(PathBuf::from("/opt/xllvm/bin/llvm-lib")),
+            None,
+            PathBuf::from("/opt/xwindows/bin/x86_64-pc-windows-msvc-lld-link"),
+            None,
+            "test".to_string(),
+        );
+        tc.rc = Some(PathBuf::from("/opt/xllvm/bin/llvm-rc"));
+        tc.windres = Some(PathBuf::from("/opt/xllvm/bin/llvm-windres"));
+
+        let cmake = render_cmake_toolchain(&target, &tc);
+        assert!(cmake.contains("set(CMAKE_RC_COMPILER \"/opt/xllvm/bin/llvm-rc\")"));
+        assert!(!cmake.contains("CMAKE_SYSROOT"));
+
+        let vars = tc.generic_vars(&target);
+        assert_eq!(
+            vars.get("RC").map(String::as_str),
+            Some("/opt/xllvm/bin/llvm-rc")
+        );
+        assert_eq!(
+            vars.get("WINDRES").map(String::as_str),
+            Some("/opt/xllvm/bin/llvm-windres")
+        );
+    }
+
+    #[test]
+    fn cargo_vars_do_not_leak_global_cc_or_sdkroot() {
+        let target = TargetSpec::parse("aarch64-apple-darwin");
         let tc = build_env(
             &target,
-            PathBuf::from("/opt/xios/bin/aarch64-apple-ios-clang"),
-            PathBuf::from("/opt/xios/bin/aarch64-apple-ios-clang++"),
+            PathBuf::from("/opt/xmac/bin/aarch64-apple-darwin-clang"),
+            PathBuf::from("/opt/xmac/bin/aarch64-apple-darwin-clang++"),
             Some(PathBuf::from("/opt/xllvm/bin/llvm-ar")),
             None,
-            PathBuf::from("/opt/xios/bin/aarch64-apple-ios-clang"),
-            Some(PathBuf::from("/opt/xios/iPhoneOS.sdk")),
-            "test-ios".to_string(),
+            PathBuf::from("/opt/xmac/bin/aarch64-apple-darwin-clang"),
+            Some(PathBuf::from("/opt/xmac/MacOSX.sdk")),
+            "test".to_string(),
+        );
+        assert!(!tc.vars.contains_key("CC"));
+        assert!(!tc.vars.contains_key("CXX"));
+        assert!(!tc.vars.contains_key("SDKROOT"));
+        assert!(tc.vars.contains_key("CC_aarch64_apple_darwin"));
+        assert!(
+            tc.vars
+                .contains_key("CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER")
         );
 
-        assert!(!tc.vars.contains_key("SDKROOT"));
+        let generic = tc.generic_vars(&target);
         assert_eq!(
-            tc.generic_vars(&target).get("SDKROOT").map(String::as_str),
-            Some("/opt/xios/iPhoneOS.sdk")
+            generic.get("SDKROOT").map(String::as_str),
+            Some("/opt/xmac/MacOSX.sdk")
         );
     }
 }
